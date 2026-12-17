@@ -19,42 +19,67 @@ function revalidateAll() {
   revalidatePath("/phan-tan-dong-bo")
 }
 
-// 1. Sửa bảng SanPham — Chỉ cập nhật GiaBan (không ảnh hưởng khóa liên kết bảng khác)
-export async function updateSanPhamAction(payload: {
+// 1a. Thêm mới sản phẩm tại Máy chủ Tổng (Download-only xuống 3 chi nhánh)
+export async function createSanPhamAction(payload: {
   MaSP: string
+  TenSP: string
+  HangSX: string
+  DungLuong: string
+  MauSac: string
   GiaBan: number
+  ThoiHanBH: number
 }): Promise<ActionResult> {
   try {
     const maSP = payload.MaSP.trim().toUpperCase()
-    if (!maSP) {
+    const tenSP = payload.TenSP.trim()
+    const hangSX = payload.HangSX.trim()
+    const dungLuong = payload.DungLuong.trim()
+    const mauSac = payload.MauSac.trim()
+    const giaBan = Number(payload.GiaBan || 0)
+    const thoiHanBH = Math.floor(Number(payload.ThoiHanBH || 12))
+
+    if (!maSP || maSP.length > 10 || !/^[A-Z0-9_-]+$/.test(maSP)) {
       return {
         ok: false,
-        message: "Mã sản phẩm không hợp lệ.",
+        message:
+          "Mã sản phẩm phải từ 1–10 ký tự không dấu (chữ hoa, số, - hoặc _).",
       }
     }
-    if (payload.GiaBan <= 0) {
+    if (!tenSP || !hangSX) {
+      return {
+        ok: false,
+        message: "Tên sản phẩm và Hãng sản xuất không được để trống.",
+      }
+    }
+    if (!Number.isFinite(giaBan) || giaBan <= 0) {
       return { ok: false, message: "Giá bán niêm yết phải lớn hơn 0." }
+    }
+    if (!Number.isInteger(thoiHanBH) || thoiHanBH < 1 || thoiHanBH > 60) {
+      return {
+        ok: false,
+        message: "Thời hạn bảo hành phải từ 1 đến 60 tháng.",
+      }
     }
 
     const pool = await getTongPool()
-    const result = await pool
+    await pool
       .request()
       .input("MaSP", sql.VarChar(10), maSP)
-      .input("GiaBan", sql.Decimal(18, 0), payload.GiaBan)
+      .input("TenSP", sql.NVarChar(100), tenSP)
+      .input("HangSX", sql.NVarChar(50), hangSX)
+      .input("DungLuong", sql.NVarChar(20), dungLuong || null)
+      .input("MauSac", sql.NVarChar(30), mauSac || null)
+      .input("GiaBan", sql.Decimal(12, 0), giaBan)
+      .input("ThoiHanBH", sql.TinyInt, thoiHanBH)
       .query(`
-        UPDATE dbo.SanPham
-        SET GiaBan = @GiaBan
-        WHERE MaSP = @MaSP
+        INSERT INTO dbo.SanPham (MaSP, TenSP, HangSX, DungLuong, MauSac, GiaBan, ThoiHanBH)
+        VALUES (@MaSP, @TenSP, @HangSX, @DungLuong, @MauSac, @GiaBan, @ThoiHanBH)
       `)
-
-    if ((result.rowsAffected[0] ?? 0) === 0) {
-      return { ok: false, message: `Không tìm thấy sản phẩm ${maSP}.` }
-    }
 
     revalidateAll()
     return {
       ok: true,
-      message: `Đã cập nhật giá bán niêm yết của mã ${maSP} thành ${new Intl.NumberFormat("vi-VN").format(payload.GiaBan)} ₫.`,
+      message: `Đã thêm sản phẩm ${maSP} (${tenSP}) vào danh mục toàn hệ thống.`,
     }
   } catch (err) {
     const parsed = formatSqlError(err)
@@ -66,7 +91,132 @@ export async function updateSanPhamAction(payload: {
   }
 }
 
-// 2. Sửa bảng ChiNhanh — Chỉ cập nhật TenCN, DiaChi, SoDienThoai (khóa cứng MaCN để không ảnh hưởng bảng khác)
+// 1b. Sửa thông tin sản phẩm tại Máy chủ Tổng (khóa cứng PK MaSP, cho phép sửa tên/hãng/cấu hình/giá/bảo hành)
+export async function updateSanPhamAction(payload: {
+  MaSP: string
+  TenSP?: string
+  HangSX?: string
+  DungLuong?: string
+  MauSac?: string
+  GiaBan: number
+  ThoiHanBH?: number
+}): Promise<ActionResult> {
+  try {
+    const maSP = payload.MaSP.trim().toUpperCase()
+    if (!maSP) {
+      return {
+        ok: false,
+        message: "Mã sản phẩm không hợp lệ.",
+      }
+    }
+    if (!Number.isFinite(payload.GiaBan) || payload.GiaBan <= 0) {
+      return { ok: false, message: "Giá bán niêm yết phải lớn hơn 0." }
+    }
+    if (
+      payload.ThoiHanBH !== undefined &&
+      (!Number.isInteger(payload.ThoiHanBH) ||
+        payload.ThoiHanBH < 1 ||
+        payload.ThoiHanBH > 60)
+    ) {
+      return {
+        ok: false,
+        message: "Thời hạn bảo hành phải là số nguyên từ 1 đến 60 tháng.",
+      }
+    }
+
+    const pool = await getTongPool()
+    const req = pool
+      .request()
+      .input("MaSP", sql.VarChar(10), maSP)
+      .input("GiaBan", sql.Decimal(12, 0), payload.GiaBan)
+
+    let result: sql.IResult<unknown>
+    if (payload.TenSP !== undefined && payload.HangSX !== undefined) {
+      const tenSP = payload.TenSP.trim()
+      const hangSX = payload.HangSX.trim()
+      if (!tenSP || !hangSX) {
+        return {
+          ok: false,
+          message: "Tên sản phẩm và Hãng sản xuất không được để trống.",
+        }
+      }
+      result = await req
+        .input("TenSP", sql.NVarChar(100), tenSP)
+        .input("HangSX", sql.NVarChar(50), hangSX)
+        .input("DungLuong", sql.NVarChar(20), payload.DungLuong?.trim() || null)
+        .input("MauSac", sql.NVarChar(30), payload.MauSac?.trim() || null)
+        .input("ThoiHanBH", sql.TinyInt, payload.ThoiHanBH ?? 12)
+        .query(`
+          UPDATE dbo.SanPham
+          SET TenSP = @TenSP,
+              HangSX = @HangSX,
+              DungLuong = @DungLuong,
+              MauSac = @MauSac,
+              GiaBan = @GiaBan,
+              ThoiHanBH = @ThoiHanBH
+          WHERE MaSP = @MaSP
+        `)
+    } else {
+      result = await req.query(`
+        UPDATE dbo.SanPham
+        SET GiaBan = @GiaBan
+        WHERE MaSP = @MaSP
+      `)
+    }
+
+    if ((result.rowsAffected[0] ?? 0) === 0) {
+      return { ok: false, message: `Không tìm thấy sản phẩm ${maSP}.` }
+    }
+
+    revalidateAll()
+    return {
+      ok: true,
+      message: `Đã cập nhật sản phẩm ${maSP} (giá niêm yết ${new Intl.NumberFormat("vi-VN").format(payload.GiaBan)} ₫).`,
+    }
+  } catch (err) {
+    const parsed = formatSqlError(err)
+    return {
+      ok: false,
+      message: parsed.message,
+      isPermissionError: parsed.isPermissionError,
+    }
+  }
+}
+
+// 1c. Xóa sản phẩm chưa phát sinh tồn kho / IMEI tại Máy chủ Tổng
+export async function deleteSanPhamAction(payload: {
+  MaSP: string
+}): Promise<ActionResult> {
+  try {
+    const maSP = payload.MaSP.trim().toUpperCase()
+    if (!maSP) return { ok: false, message: "Thiếu mã sản phẩm cần xóa." }
+
+    const pool = await getTongPool()
+    const result = await pool
+      .request()
+      .input("MaSP", sql.VarChar(10), maSP)
+      .query(`DELETE FROM dbo.SanPham WHERE MaSP = @MaSP`)
+
+    if ((result.rowsAffected[0] ?? 0) === 0) {
+      return { ok: false, message: `Không tìm thấy sản phẩm ${maSP}.` }
+    }
+
+    revalidateAll()
+    return {
+      ok: true,
+      message: `Đã xóa sản phẩm ${maSP} khỏi danh mục hệ thống.`,
+    }
+  } catch (err) {
+    const parsed = formatSqlError(err)
+    return {
+      ok: false,
+      message: parsed.message,
+      isPermissionError: parsed.isPermissionError,
+    }
+  }
+}
+
+// 2. Sửa bảng ChiNhanh — Cập nhật TenCN, DiaChi, SoDienThoai (khóa cứng MaCN để không phá vỡ điều kiện phân mảnh)
 export async function updateChiNhanhAction(payload: {
   MaCN: string
   TenCN: string

@@ -3,6 +3,9 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import {
+  AlertTriangleIcon,
+  HistoryIcon,
+  LockIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -11,7 +14,7 @@ import {
   UsersIcon,
 } from "lucide-react"
 import { BRANCH_CONFIGS, type BranchCode } from "@/lib/branch-config"
-import type { KhachHang, NhanVien } from "@/lib/types"
+import type { KhachHang, LichSuMuaHangResult, NhanVien } from "@/lib/types"
 import { formatDateTime, formatVND } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import {
@@ -19,7 +22,9 @@ import {
   upsertBranchKhachHangAction,
   upsertBranchNhanVienAction,
 } from "@/app/actions/branch-actions"
+import { queryLichSuMuaHangAction } from "@/app/actions/distributed-query-actions"
 import { useNotify } from "@/components/notify-provider"
+import { useRole } from "@/components/role-provider"
 import {
   FormDialogBody,
   FormDialogFooter,
@@ -27,6 +32,7 @@ import {
   FormField,
   FormSection,
 } from "@/components/form-section"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -67,7 +73,12 @@ export function BranchKhachHangNhanSuManager({
   const cfg = BRANCH_CONFIGS[branch]
   const router = useRouter()
   const { notify } = useNotify()
+  const { can, deniedReason } = useRole()
   const [isPending, startTransition] = React.useTransition()
+
+  const canCreateCust = can("createCustomer")
+  const canEditCust = can("editCustomer")
+  const canManageStaff = can("manageStaff")
 
   const [custSearch, setCustSearch] = React.useState("")
   const [onlyLocalCust, setOnlyLocalCust] = React.useState(false)
@@ -80,6 +91,15 @@ export function BranchKhachHangNhanSuManager({
     SoDienThoai: "",
     DiaChi: "",
   })
+
+  // Distributed purchase history modal (sp_LichSuMuaHang)
+  const [historyOpen, setHistoryOpen] = React.useState(false)
+  const [historyTarget, setHistoryTarget] = React.useState<KhachHang | null>(
+    null
+  )
+  const [historyData, setHistoryData] =
+    React.useState<LichSuMuaHangResult | null>(null)
+  const [historyLoading, setHistoryLoading] = React.useState(false)
 
   const [staffOpen, setStaffOpen] = React.useState(false)
   const [staffMode, setStaffMode] = React.useState<"create" | "edit">("create")
@@ -102,8 +122,39 @@ export function BranchKhachHangNhanSuManager({
     })
   }, [customers, custSearch, onlyLocalCust, branch])
 
+  function handleOpenHistory(kh: KhachHang) {
+    setHistoryTarget(kh)
+    setHistoryData(null)
+    setHistoryOpen(true)
+    setHistoryLoading(true)
+    startTransition(async () => {
+      try {
+        const res = await queryLichSuMuaHangAction(branch, kh.MaKH)
+        setHistoryData(res)
+      } finally {
+        setHistoryLoading(false)
+      }
+    })
+  }
+
   function handleSaveCustomer(e: React.FormEvent) {
     e.preventDefault()
+    if (custMode === "create" && !canCreateCust) {
+      notify({
+        title: "Không có quyền thêm khách hàng",
+        description: deniedReason("createCustomer"),
+        variant: "error",
+      })
+      return
+    }
+    if (custMode === "edit" && !canEditCust) {
+      notify({
+        title: "Không có quyền chỉnh sửa khách hàng",
+        description: deniedReason("editCustomer"),
+        variant: "error",
+      })
+      return
+    }
     startTransition(async () => {
       const res = await upsertBranchKhachHangAction(branch, {
         mode: custMode,
@@ -135,6 +186,14 @@ export function BranchKhachHangNhanSuManager({
 
   function handleSaveStaff(e: React.FormEvent) {
     e.preventDefault()
+    if (!canManageStaff) {
+      notify({
+        title: "Không có quyền quản lý nhân viên",
+        description: deniedReason("manageStaff"),
+        variant: "error",
+      })
+      return
+    }
     startTransition(async () => {
       const res = await upsertBranchNhanVienAction(branch, {
         mode: staffMode,
@@ -164,6 +223,14 @@ export function BranchKhachHangNhanSuManager({
   }
 
   function handleDeleteStaff(maNV: string) {
+    if (!canManageStaff) {
+      notify({
+        title: "Không có quyền xóa nhân viên",
+        description: deniedReason("manageStaff"),
+        variant: "error",
+      })
+      return
+    }
     startTransition(async () => {
       const res = await deleteBranchNhanVienAction(branch, { MaNV: maNV })
       if (res.ok) {
@@ -203,15 +270,11 @@ export function BranchKhachHangNhanSuManager({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-base">
-                    Danh bạ Khách hàng (Nhân bản toàn chuỗi)
+                    Danh bạ Khách hàng
                   </CardTitle>
                   <CardDescription>
-                    Khách mới tạo tại {cfg.shortName} nhận mã{" "}
-                    <code className="font-mono">{cfg.prefixes.kh}xxxx</code> với{" "}
-                    <code className="font-mono">
-                      MaCN_Tao = &apos;{cfg.code}&apos;
-                    </code>
-                    .
+                    Tra cứu khách hàng toàn chuỗi và quản lý hồ sơ khách đăng ký
+                    tại {cfg.shortName}.
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -235,6 +298,12 @@ export function BranchKhachHangNhanSuManager({
                       : `Chỉ hiện tạo tại ${cfg.code}`}
                   </Button>
                   <Button
+                    disabled={!canCreateCust}
+                    title={
+                      canCreateCust
+                        ? "Thêm khách hàng mới"
+                        : deniedReason("createCustomer")
+                    }
                     onClick={() => {
                       setCustMode("create")
                       setCustForm({
@@ -267,66 +336,89 @@ export function BranchKhachHangNhanSuManager({
                       <TableHead className="text-right">
                         Chi tiêu tại {cfg.code}
                       </TableHead>
-                      <TableHead className="text-right">Sửa</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredCust.map((kh) => (
-                      <TableRow key={kh.MaKH}>
-                        <TableCell className="font-mono text-xs font-semibold">
-                          {kh.MaKH}
-                        </TableCell>
-                        <TableCell>
-                          <p className="text-sm font-medium">{kh.HoTen}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {kh.SoDienThoai}
-                            {kh.DiaChi ? ` • ${kh.DiaChi}` : ""}
-                          </p>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              kh.MaCN_Tao === branch ? "default" : "secondary"
-                            }
-                            className={
-                              kh.MaCN_Tao === branch
-                                ? cfg.accent.solidBadge
-                                : ""
-                            }
-                          >
-                            {kh.MaCN_Tao}
-                          </Badge>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {formatDateTime(kh.NgayTao)}
-                          </p>
-                        </TableCell>
-                        <TableCell className="text-right font-mono">
-                          {kh.SoHoaDon ?? 0}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-medium">
-                          {formatVND(kh.TongChiTieu ?? 0)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => {
-                              setCustMode("edit")
-                              setCustForm({
-                                MaKH: kh.MaKH,
-                                HoTen: kh.HoTen,
-                                SoDienThoai: kh.SoDienThoai,
-                                DiaChi: kh.DiaChi || "",
-                              })
-                              setCustOpen(true)
-                            }}
-                          >
-                            <PencilIcon className="size-3.5" />
-                            Sửa
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {filteredCust.map((kh) => {
+                      const isOwnerBranch = kh.MaCN_Tao.trim() === branch
+                      const editAllowed = isOwnerBranch && canEditCust
+                      const editTooltip = !isOwnerBranch
+                        ? `Chỉ chi nhánh tạo hồ sơ (${kh.MaCN_Tao}) mới được chỉnh sửa thông tin khách hàng này`
+                        : !canEditCust
+                          ? deniedReason("editCustomer")
+                          : "Sửa hồ sơ khách hàng"
+
+                      return (
+                        <TableRow key={kh.MaKH}>
+                          <TableCell className="font-mono text-xs font-semibold">
+                            {kh.MaKH}
+                          </TableCell>
+                          <TableCell>
+                            <p className="text-sm font-medium">{kh.HoTen}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {kh.SoDienThoai}
+                              {kh.DiaChi ? ` • ${kh.DiaChi}` : ""}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={isOwnerBranch ? "default" : "secondary"}
+                              className={
+                                isOwnerBranch ? cfg.accent.solidBadge : ""
+                              }
+                            >
+                              {kh.MaCN_Tao}
+                            </Badge>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {formatDateTime(kh.NgayTao)}
+                            </p>
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {kh.SoHoaDon ?? 0}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-medium">
+                            {formatVND(kh.TongChiTieu ?? 0)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                onClick={() => handleOpenHistory(kh)}
+                                title="Xem lịch sử mua hàng trên toàn hệ thống"
+                              >
+                                <HistoryIcon className="size-3.5" />
+                                Lịch sử mua
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                disabled={!editAllowed}
+                                title={editTooltip}
+                                onClick={() => {
+                                  setCustMode("edit")
+                                  setCustForm({
+                                    MaKH: kh.MaKH,
+                                    HoTen: kh.HoTen,
+                                    SoDienThoai: kh.SoDienThoai,
+                                    DiaChi: kh.DiaChi || "",
+                                  })
+                                  setCustOpen(true)
+                                }}
+                              >
+                                {isOwnerBranch ? (
+                                  <PencilIcon className="size-3.5" />
+                                ) : (
+                                  <LockIcon className="size-3.5" />
+                                )}
+                                Sửa
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -334,21 +426,34 @@ export function BranchKhachHangNhanSuManager({
           </Card>
         </TabsContent>
 
-        <TabsContent value="staff">
+        <TabsContent value="staff" className="space-y-4">
+          {!canManageStaff && (
+            <Alert className="border-amber-500/40 bg-amber-500/5">
+              <LockIcon className="text-amber-600" />
+              <AlertTitle>Chế độ chỉ xem danh sách nhân sự</AlertTitle>
+              <AlertDescription>{deniedReason("manageStaff")}</AlertDescription>
+            </Alert>
+          )}
+
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-base">
-                    Đội ngũ Nhân viên Chi nhánh {cfg.shortName} (Phân mảnh{" "}
-                    <code className="font-mono">MaCN = &apos;{cfg.code}&apos;</code>)
+                    Đội ngũ Nhân sự {cfg.shortName}
                   </CardTitle>
                   <CardDescription>
-                    Nhân viên đã phát sinh hóa đơn/phiếu bảo hành/phiếu chuyển sẽ
-                    được bảo vệ không thể xóa.
+                    Nhân viên đã phát sinh hóa đơn hoặc phiếu nghiệp vụ sẽ không
+                    thể xóa để bảo toàn lịch sử.
                   </CardDescription>
                 </div>
                 <Button
+                  disabled={!canManageStaff}
+                  title={
+                    canManageStaff
+                      ? "Thêm nhân viên mới"
+                      : deniedReason("manageStaff")
+                  }
                   onClick={() => {
                     setStaffMode("create")
                     setStaffForm({ MaNV: "", HoTen: "", ChucVu: "Bán hàng" })
@@ -397,6 +502,7 @@ export function BranchKhachHangNhanSuManager({
                               <Button
                                 variant="outline"
                                 size="xs"
+                                disabled={!canManageStaff}
                                 onClick={() => {
                                   setStaffMode("edit")
                                   setStaffForm({
@@ -414,7 +520,7 @@ export function BranchKhachHangNhanSuManager({
                                 variant="ghost"
                                 size="xs"
                                 className="text-destructive hover:text-destructive"
-                                disabled={isPending || refs > 0}
+                                disabled={!canManageStaff || isPending || refs > 0}
                                 title={
                                   refs > 0
                                     ? "Không thể xóa nhân viên đã lập chứng từ"
@@ -437,6 +543,163 @@ export function BranchKhachHangNhanSuManager({
         </TabsContent>
       </Tabs>
 
+      {/* Dialog: Distributed Customer Purchase History (sp_LichSuMuaHang) */}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <FormDialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <HistoryIcon className={cn("size-4", cfg.accent.text)} />
+              Lịch sử mua hàng toàn chuỗi — {historyTarget?.HoTen} (
+              <span className="font-mono">{historyTarget?.MaKH}</span>)
+            </DialogTitle>
+            <DialogDescription>
+              Toàn bộ thiết bị khách hàng đã mua trên hệ thống CellphoneX.
+            </DialogDescription>
+          </FormDialogHeader>
+          <FormDialogBody>
+            {historyLoading ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Đang tải lịch sử mua hàng...
+              </p>
+            ) : !historyData ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Chưa có dữ liệu trả về.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {historyData.customer && (
+                  <p className="text-xs text-muted-foreground">
+                    SĐT:{" "}
+                    <strong className="font-mono text-foreground">
+                      {historyData.customer.SoDienThoai}
+                    </strong>{" "}
+                    • Đăng ký tại:{" "}
+                    <strong className="text-foreground">
+                      {historyData.customer.CuaHangTao}
+                    </strong>
+                  </p>
+                )}
+
+                {historyData.summary && (
+                  <div className="grid grid-cols-3 gap-3 rounded-xl border bg-muted/30 p-3 text-center">
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Tổng máy đã mua
+                      </p>
+                      <p className="font-mono text-lg font-bold">
+                        {historyData.summary.SoMayDaMua}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Số chi nhánh đã mua
+                      </p>
+                      <p className="font-mono text-lg font-bold">
+                        {historyData.summary.SoCuaHangDaMua}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Tổng chi tiêu
+                      </p>
+                      <p
+                        className={cn(
+                          "font-mono text-lg font-bold",
+                          cfg.accent.text
+                        )}
+                      >
+                        {formatVND(historyData.summary.TongTien)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Chi nhánh</TableHead>
+                        <TableHead>Mã HĐ / Ngày lập</TableHead>
+                        <TableHead>Thiết bị & IMEI</TableHead>
+                        <TableHead className="text-right">Đơn giá</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {historyData.items.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={4}
+                            className="py-6 text-center text-sm text-muted-foreground"
+                          >
+                            Khách hàng chưa có giao dịch mua hàng nào.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        historyData.items.map((item, idx) => (
+                          <TableRow
+                            key={`${item.Nguon}-${item.MaHD ?? "off"}-${item.IMEI ?? idx}`}
+                          >
+                            <TableCell className="font-mono font-semibold">
+                              <Badge variant="outline">
+                                {item.CuaHangBan || "—"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              {item.GhiChu ? (
+                                <Badge
+                                  variant="outline"
+                                  className="gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
+                                >
+                                  <AlertTriangleIcon className="size-3" />
+                                  Chi nhánh ngoại tuyến
+                                </Badge>
+                              ) : (
+                                <>
+                                  <p className="font-mono text-xs font-semibold">
+                                    {item.MaHD}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {formatDateTime(item.NgayLap)}
+                                  </p>
+                                </>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {item.IMEI ? (
+                                <>
+                                  <p className="text-sm font-medium">
+                                    {item.TenSP}
+                                  </p>
+                                  <p className="font-mono text-xs text-muted-foreground">
+                                    {item.IMEI}
+                                  </p>
+                                </>
+                              ) : (
+                                "—"
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right font-mono font-semibold">
+                              {item.DonGia !== null
+                                ? formatVND(item.DonGia)
+                                : "—"}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+          </FormDialogBody>
+          <FormDialogFooter>
+            <Button variant="outline" onClick={() => setHistoryOpen(false)}>
+              Đóng
+            </Button>
+          </FormDialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Dialog: Customer */}
       <Dialog open={custOpen} onOpenChange={setCustOpen}>
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
@@ -444,13 +707,13 @@ export function BranchKhachHangNhanSuManager({
             <FormDialogHeader>
               <DialogTitle>
                 {custMode === "create"
-                  ? `Thêm Khách hàng mới (${cfg.prefixes.kh})`
+                  ? "Thêm Khách hàng mới"
                   : `Cập nhật Khách hàng ${custForm.MaKH}`}
               </DialogTitle>
               <DialogDescription>
                 {custMode === "create"
-                  ? `Tự động cấp mã ${cfg.prefixes.kh}xxxx và gán MaCN_Tao = '${cfg.code}'.`
-                  : "Mã khách hàng được giữ cố định để đảm bảo toàn vẹn khóa ngoại."}
+                  ? `Tạo mới hồ sơ khách hàng tại Chi nhánh ${cfg.shortName}.`
+                  : "Cập nhật thông tin liên hệ của khách hàng."}
               </DialogDescription>
             </FormDialogHeader>
             <FormDialogBody>
@@ -461,6 +724,7 @@ export function BranchKhachHangNhanSuManager({
                     onChange={(e) =>
                       setCustForm((p) => ({ ...p, HoTen: e.target.value }))
                     }
+                    maxLength={100}
                     required
                   />
                 </FormField>
@@ -470,6 +734,7 @@ export function BranchKhachHangNhanSuManager({
                     onChange={(e) =>
                       setCustForm((p) => ({ ...p, SoDienThoai: e.target.value }))
                     }
+                    maxLength={15}
                     required
                   />
                 </FormField>
@@ -479,6 +744,7 @@ export function BranchKhachHangNhanSuManager({
                     onChange={(e) =>
                       setCustForm((p) => ({ ...p, DiaChi: e.target.value }))
                     }
+                    maxLength={200}
                   />
                 </FormField>
               </FormSection>
@@ -510,12 +776,11 @@ export function BranchKhachHangNhanSuManager({
             <FormDialogHeader>
               <DialogTitle>
                 {staffMode === "create"
-                  ? `Thêm Nhân viên ${cfg.shortName} (${cfg.prefixes.nv})`
+                  ? `Thêm Nhân viên ${cfg.shortName}`
                   : `Cập nhật Nhân viên ${staffForm.MaNV}`}
               </DialogTitle>
               <DialogDescription>
-                Nhân sự thuộc phân mảnh{" "}
-                <code className="font-mono">MaCN = &apos;{cfg.code}&apos;</code>.
+                Quản lý thông tin nhân sự làm việc tại Chi nhánh {cfg.shortName}.
               </DialogDescription>
             </FormDialogHeader>
             <FormDialogBody>
@@ -526,15 +791,17 @@ export function BranchKhachHangNhanSuManager({
                     onChange={(e) =>
                       setStaffForm((p) => ({ ...p, HoTen: e.target.value }))
                     }
+                    maxLength={100}
                     required
                   />
                 </FormField>
-                <FormField label="Chức vụ">
+                <FormField label="Chức vụ" hint="Tối đa 30 ký tự.">
                   <Input
                     value={staffForm.ChucVu}
                     onChange={(e) =>
                       setStaffForm((p) => ({ ...p, ChucVu: e.target.value }))
                     }
+                    maxLength={30}
                     placeholder="Bán hàng / Kỹ thuật / Cửa hàng trưởng"
                     required
                   />

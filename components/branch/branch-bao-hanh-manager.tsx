@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import {
   CheckCircle2Icon,
   GlobeIcon,
+  LockIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -22,6 +23,7 @@ import {
   updateBranchBaoHanhAction,
 } from "@/app/actions/branch-actions"
 import { useNotify } from "@/components/notify-provider"
+import { useRole } from "@/components/role-provider"
 import {
   FormDialogBody,
   FormDialogFooter,
@@ -69,17 +71,21 @@ export function BranchBaoHanhManager({
   soldImeis,
   staff,
   tongOnline,
+  peerOnlineBranches = [],
 }: {
   branch: BranchCode
   warranties: PhieuBaoHanhItem[]
   soldImeis: GlobalSoldImeiLookup[]
   staff: NhanVien[]
   tongOnline: boolean
+  peerOnlineBranches?: BranchCode[]
 }) {
   const cfg = BRANCH_CONFIGS[branch]
   const router = useRouter()
   const { notify } = useNotify()
+  const { can, deniedReason } = useRole()
   const [isPending, startTransition] = React.useTransition()
+  const canWarranty = can("warranty")
 
   const [lookupQuery, setLookupQuery] = React.useState("")
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -109,6 +115,14 @@ export function BranchBaoHanhManager({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault()
+    if (!canWarranty) {
+      notify({
+        title: "Không có quyền tiếp nhận bảo hành",
+        description: deniedReason("warranty"),
+        variant: "error",
+      })
+      return
+    }
     startTransition(async () => {
       const res = await createBranchBaoHanhAction(branch, createForm)
       if (res.ok) {
@@ -122,7 +136,7 @@ export function BranchBaoHanhManager({
         router.refresh()
       } else {
         notify({
-          title: "Lỗi tạo phiếu bảo hành",
+          title: "Không thể tạo phiếu bảo hành",
           description: res.message,
           variant: "error",
         })
@@ -161,14 +175,21 @@ export function BranchBaoHanhManager({
 
   return (
     <div className="space-y-6">
-      {!tongOnline && (
+      {!canWarranty && (
+        <Alert className="border-amber-500/40 bg-amber-500/5">
+          <LockIcon className="text-amber-600" />
+          <AlertTitle>Chế độ chỉ tra cứu bảo hành</AlertTitle>
+          <AlertDescription>{deniedReason("warranty")}</AlertDescription>
+        </Alert>
+      )}
+
+      {!tongOnline && peerOnlineBranches.length === 0 && (
         <Alert className="border-amber-500/40 bg-amber-500/5">
           <WifiOffIcon className="text-amber-600" />
-          <AlertTitle>Chế độ tra cứu bảo hành cục bộ ({cfg.code})</AlertTitle>
+          <AlertTitle>Tạm mất kết nối tới các chi nhánh khác</AlertTitle>
           <AlertDescription>
-            Không kết nối được Máy chủ Tổng để tra cứu máy mua từ{" "}
-            {cfg.otherBranchesLabel}. Nhân viên vẫn có thể tiếp nhận bảo hành
-            bằng cách nhập trực tiếp IMEI 15 số.
+            Hiện chỉ tra cứu được máy bán tại {cfg.shortName}. Nhân viên vẫn có
+            thể nhập trực tiếp IMEI 15 số để tiếp nhận bảo hành.
           </AlertDescription>
         </Alert>
       )}
@@ -178,18 +199,22 @@ export function BranchBaoHanhManager({
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="flex items-center gap-2 text-base">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                 <GlobeIcon className={cn("size-4", cfg.accent.text)} />
-                Tra cứu IMEI bảo hành liên chi nhánh (Q1 • Q7 • TD)
+                Tra cứu IMEI & Tiếp nhận Bảo hành
               </CardTitle>
               <CardDescription>
-                Khách mua máy tại {cfg.otherBranchesLabel} vẫn được tiếp nhận
-                bảo hành trực tiếp tại {cfg.shortName} (bảng{" "}
-                <code className="font-mono">PhieuBaoHanh</code> không khóa cứng
-                FK sang <code className="font-mono">DienThoai</code>).
+                Kiểm tra thông tin mua hàng và thời hạn bảo hành của thiết bị
+                trên toàn hệ thống chi nhánh.
               </CardDescription>
             </div>
             <Button
+              disabled={!canWarranty}
+              title={
+                canWarranty
+                  ? "Tiếp nhận bảo hành mới"
+                  : deniedReason("warranty")
+              }
               onClick={() => setCreateOpen(true)}
               className={cfg.accent.solidButton}
             >
@@ -238,9 +263,23 @@ export function BranchBaoHanhManager({
                         </TableCell>
                         <TableCell>
                           <p className="text-sm font-medium">{item.TenSP}</p>
-                          <p className="text-xs text-muted-foreground">
-                            Bảo hành {item.ThoiHanBH} tháng
-                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>BH {item.ThoiHanBH} tháng</span>
+                            {item.HetHanBaoHanh && (
+                              <Badge
+                                variant={
+                                  item.ConHanBH === false
+                                    ? "destructive"
+                                    : "secondary"
+                                }
+                                className="text-[10px]"
+                              >
+                                {item.ConHanBH === false
+                                  ? `Hết hạn (${formatDate(item.HetHanBaoHanh)})`
+                                  : `Còn hạn đến ${formatDate(item.HetHanBaoHanh)}`}
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell>
                           <Badge
@@ -261,6 +300,7 @@ export function BranchBaoHanhManager({
                           <Button
                             size="xs"
                             variant="outline"
+                            disabled={!canWarranty}
                             onClick={() => {
                               setCreateForm((p) => ({ ...p, IMEI: item.IMEI }))
                               setCreateOpen(true)
@@ -296,8 +336,8 @@ export function BranchBaoHanhManager({
                 Chưa có phiếu bảo hành nào tại {cfg.shortName}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Bấm &quot;Tiếp nhận Bảo hành mới&quot; để tạo phiếu{" "}
-                <code className="font-mono">{cfg.prefixes.bh}xxxxxx</code>.
+                Bấm &quot;Tiếp nhận Bảo hành mới&quot; để lập phiếu bảo hành cho
+                khách hàng.
               </p>
             </div>
           ) : (
@@ -337,8 +377,8 @@ export function BranchBaoHanhManager({
                               }
                             >
                               {w.MaCN_MuaGoc === branch
-                                ? `Mua tại ${cfg.code}`
-                                : `Chéo chi nhánh (${w.MaCN_MuaGoc})`}
+                                ? `Mua tại ${cfg.shortName}`
+                                : `Mua tại ${w.MaCN_MuaGoc}`}
                             </Badge>
                             {w.TenKH && (
                               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -381,6 +421,7 @@ export function BranchBaoHanhManager({
                         <Button
                           variant="outline"
                           size="xs"
+                          disabled={!canWarranty}
                           onClick={() => {
                             setEditItem(w)
                             setEditStatus(
@@ -410,13 +451,9 @@ export function BranchBaoHanhManager({
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
           <form onSubmit={handleCreate}>
             <FormDialogHeader>
-              <DialogTitle>
-                Tiếp nhận Bảo hành tại {cfg.shortName}
-              </DialogTitle>
+              <DialogTitle>Tiếp nhận Bảo hành tại {cfg.shortName}</DialogTitle>
               <DialogDescription>
-                Sinh mã{" "}
-                <code className="font-mono">{cfg.prefixes.bh}xxxxxx</code> với
-                trạng thái ban đầu <code className="font-mono">TIEP_NHAN</code>.
+                Nhập IMEI và tình trạng lỗi để lập phiếu tiếp nhận bảo hành.
               </DialogDescription>
             </FormDialogHeader>
             <FormDialogBody>
@@ -532,9 +569,8 @@ export function BranchBaoHanhManager({
                 Cập nhật Phiếu {editItem?.MaPBH}
               </DialogTitle>
               <DialogDescription>
-                IMEI: <code className="font-mono">{editItem?.IMEI}</code>. Chọn{" "}
-                <code className="font-mono">DA_TRA</code> sẽ tự động ghi{" "}
-                <code className="font-mono">NgayTra</code>.
+                IMEI: <code className="font-mono">{editItem?.IMEI}</code>. Khi
+                chuyển sang Đã trả khách, hệ thống tự động ghi nhận ngày trả máy.
               </DialogDescription>
             </FormDialogHeader>
             <FormDialogBody>

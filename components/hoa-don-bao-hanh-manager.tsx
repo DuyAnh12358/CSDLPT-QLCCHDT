@@ -97,12 +97,8 @@ export function HoaDonBaoHanhManager({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold">
-          Hóa đơn Bán hàng & Bảo hành Liên chi nhánh
+          Hóa đơn Bán hàng & Bảo hành Toàn chuỗi
         </h2>
-        <Badge variant="secondary" className="gap-1">
-          <EyeIcon className="size-3" />
-          Chỉ xem trên Máy chủ tổng
-        </Badge>
       </div>
 
       {/* Filter bar */}
@@ -126,10 +122,10 @@ export function HoaDonBaoHanhManager({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">Tất cả 3 Site (Q1 + Q7 + TD)</SelectItem>
+              <SelectItem value="ALL">Tất cả chi nhánh</SelectItem>
               {chiNhanhList.map((c) => (
                 <SelectItem key={c.MaCN} value={c.MaCN}>
-                  Site {c.MaCN} — {c.TenCN}
+                  {c.MaCN} — {c.TenCN}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -145,7 +141,7 @@ export function HoaDonBaoHanhManager({
           </TabsTrigger>
           <TabsTrigger value="baohanh">
             <ShieldCheckIcon className="size-3.5" />
-            Phiếu bảo hành liên trạm ({filteredBH.length})
+            Phiếu bảo hành ({filteredBH.length})
           </TabsTrigger>
         </TabsList>
 
@@ -153,16 +149,14 @@ export function HoaDonBaoHanhManager({
         <TabsContent value="hoadon" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle>
-                Danh sách Hóa đơn trên CSDL Tổng (HoaDon & ChiTietHoaDon)
-              </CardTitle>
+              <CardTitle>Danh sách Hóa đơn bán hàng</CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Mã HĐ</TableHead>
-                    <TableHead>Site</TableHead>
+                    <TableHead>Chi nhánh</TableHead>
                     <TableHead>Khách hàng</TableHead>
                     <TableHead>Nhân viên lập</TableHead>
                     <TableHead>Ngày lập</TableHead>
@@ -227,7 +221,7 @@ export function HoaDonBaoHanhManager({
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <ArrowLeftRightIcon className="size-4 text-primary" />
-                Theo dõi Bảo hành Liên chi nhánh (PhieuBaoHanh)
+                Theo dõi Phiếu bảo hành Toàn chuỗi
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -269,7 +263,7 @@ export function HoaDonBaoHanhManager({
                               BH: {bh.MaCN_TiepNhan}
                             </Badge>
                             {isCross && (
-                              <Badge variant="secondary">Chéo chi nhánh</Badge>
+                              <Badge variant="secondary">Liên chi nhánh</Badge>
                             )}
                           </div>
                         </TableCell>

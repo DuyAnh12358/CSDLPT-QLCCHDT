@@ -13,6 +13,7 @@ export default async function Q7BaoHanhPage() {
       soldImeis={data.soldImeis}
       staff={data.staff}
       tongOnline={data.tongOnline}
+      peerOnlineBranches={data.peerOnlineBranches}
     />
   )
 }

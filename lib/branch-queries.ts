@@ -13,12 +13,15 @@ import type {
   DienThoaiIMEI,
   HoaDonSummary,
   KhachHang,
+  LinkedServerStatus,
   NhanVien,
   PhieuBaoHanhItem,
   PhieuChuyenItem,
   SanPham,
   TonKhoItem,
+  TonKhoToanChuoiResult,
 } from "@/lib/types"
+import { queryTonKhoToanChuoiAction } from "@/app/actions/distributed-query-actions"
 
 export interface BranchSyncRow {
   tableName: string
@@ -44,6 +47,7 @@ export interface BranchSyncComparison {
     lastSyncStatus: number | null
     lastSyncSummary: string | null
   } | null
+  linkedServers: LinkedServerStatus[]
   tongError?: string
 }
 
@@ -57,6 +61,8 @@ export interface GlobalSoldImeiLookup {
   MaCN_Mua: string
   TenCN_Mua: string
   NgayBan: string | null
+  HetHanBaoHanh: string | null
+  ConHanBH: boolean | null
   TenKH: string | null
   SoDienThoaiKH: string | null
 }
@@ -550,6 +556,8 @@ export async function getBranchKhoAndChuyenData(branch: BranchCode) {
     pcDetailMap.set(d.MaPC, arr)
   }
 
+  const chainStock: TonKhoToanChuoiResult = await queryTonKhoToanChuoiAction(branch)
+
   let tongOnline = false
   let tonKhoKhacCN: TonKhoItem[] = []
   try {
@@ -559,9 +567,9 @@ export async function getBranchKhoAndChuyenData(branch: BranchCode) {
       .input("MaCN", sql.Char(2), branch)
       .query<TonKhoItem>(`
         SELECT
-          tk.MaCN,
+          RTRIM(tk.MaCN) AS MaCN,
           cn.TenCN,
-          tk.MaSP,
+          RTRIM(tk.MaSP) AS MaSP,
           sp.TenSP,
           sp.HangSX,
           sp.DungLuong,
@@ -597,6 +605,36 @@ export async function getBranchKhoAndChuyenData(branch: BranchCode) {
     branches: branchesRes.recordset,
     tongOnline,
     tonKhoKhacCN,
+    chainStock,
+  }
+}
+
+function enrichWarrantyDates(
+  raw: Omit<GlobalSoldImeiLookup, "NgayBan" | "HetHanBaoHanh" | "ConHanBH"> & {
+    NgayBan: Date | string | null
+  }
+): GlobalSoldImeiLookup {
+  const ngayBanIso = raw.NgayBan ? toIso(raw.NgayBan) : null
+  let hetHanIso: string | null = null
+  let conHan: boolean | null = null
+  if (ngayBanIso) {
+    const d = new Date(ngayBanIso)
+    if (!Number.isNaN(d.getTime())) {
+      const exp = new Date(d.getTime())
+      exp.setMonth(exp.getMonth() + Number(raw.ThoiHanBH || 12))
+      hetHanIso = exp.toISOString()
+      conHan = exp.getTime() >= Date.now()
+    }
+  }
+  return {
+    ...raw,
+    IMEI: raw.IMEI.trim(),
+    MaSP: raw.MaSP.trim(),
+    MaCN_Mua: raw.MaCN_Mua.trim(),
+    MaHD: raw.MaHD ? raw.MaHD.trim() : null,
+    NgayBan: ngayBanIso,
+    HetHanBaoHanh: hetHanIso,
+    ConHanBH: conHan,
   }
 }
 
@@ -613,20 +651,20 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
       }
     >(`
       SELECT
-        bh.MaPBH,
-        bh.IMEI,
-        ISNULL(dt.MaSP, '') AS MaSP,
+        RTRIM(bh.MaPBH) AS MaPBH,
+        RTRIM(bh.IMEI) AS IMEI,
+        ISNULL(RTRIM(dt.MaSP), '') AS MaSP,
         ISNULL(sp.TenSP, N'Chưa rõ (IMEI từ CN khác)') AS TenSP,
-        bh.MaCN_TiepNhan,
+        RTRIM(bh.MaCN_TiepNhan) AS MaCN_TiepNhan,
         cn.TenCN AS TenCN_TiepNhan,
-        bh.MaNV_TiepNhan,
+        RTRIM(bh.MaNV_TiepNhan) AS MaNV_TiepNhan,
         nv.HoTen AS TenNV_TiepNhan,
         bh.NgayNhan,
         bh.MoTaLoi,
-        bh.TrangThai,
+        RTRIM(bh.TrangThai) AS TrangThai,
         bh.NgayTra,
-        ct.MaHD AS MaHD_Goc,
-        hd.MaCN AS MaCN_MuaGoc,
+        RTRIM(ct.MaHD) AS MaHD_Goc,
+        RTRIM(hd.MaCN) AS MaCN_MuaGoc,
         cn_mua.TenCN AS TenCN_MuaGoc,
         hd.NgayLap AS NgayMuaGoc,
         kh.HoTen AS TenKH
@@ -647,19 +685,23 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
     pool
       .request()
       .input("DefaultTenCN", sql.NVarChar(50), cfg.shortName)
-      .query<Omit<GlobalSoldImeiLookup, "NgayBan"> & { NgayBan: Date | null }>(`
+      .query<
+        Omit<GlobalSoldImeiLookup, "NgayBan" | "HetHanBaoHanh" | "ConHanBH"> & {
+          NgayBan: Date | null
+        }
+      >(`
         SELECT
-          dt.IMEI,
-          dt.MaSP,
+          RTRIM(dt.IMEI) AS IMEI,
+          RTRIM(dt.MaSP) AS MaSP,
           sp.TenSP,
           sp.HangSX,
           sp.ThoiHanBH,
-          ct.MaHD,
-          ISNULL(hd.MaCN, dt.MaCN) AS MaCN_Mua,
+          RTRIM(ct.MaHD) AS MaHD,
+          ISNULL(RTRIM(hd.MaCN), RTRIM(dt.MaCN)) AS MaCN_Mua,
           ISNULL(cn.TenCN, @DefaultTenCN) AS TenCN_Mua,
           hd.NgayLap AS NgayBan,
           kh.HoTen AS TenKH,
-          kh.SoDienThoai AS SoDienThoaiKH
+          RTRIM(kh.SoDienThoai) AS SoDienThoaiKH
         FROM dbo.DienThoai dt
         JOIN dbo.SanPham sp ON sp.MaSP = dt.MaSP
         LEFT JOIN dbo.ChiTietHoaDon ct ON ct.IMEI = dt.IMEI
@@ -673,7 +715,7 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
       .request()
       .input("MaCN", sql.Char(2), branch)
       .query<NhanVien>(`
-        SELECT nv.MaNV, nv.HoTen, nv.ChucVu, nv.MaCN, cn.TenCN
+        SELECT RTRIM(nv.MaNV) AS MaNV, nv.HoTen, nv.ChucVu, RTRIM(nv.MaCN) AS MaCN, cn.TenCN
         FROM dbo.NhanVien nv
         JOIN dbo.ChiNhanh cn ON cn.MaCN = nv.MaCN
         WHERE nv.MaCN = @MaCN
@@ -681,36 +723,86 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
       `),
   ])
 
-  let tongOnline = false
-  let globalSoldImeis: GlobalSoldImeiLookup[] = localSoldRes.recordset.map(
-    (item) => ({
-      ...item,
-      NgayBan: item.NgayBan ? toIso(item.NgayBan) : null,
+  const globalMap = new Map<string, GlobalSoldImeiLookup>()
+  for (const item of localSoldRes.recordset) {
+    const enriched = enrichWarrantyDates(item)
+    globalMap.set(enriched.IMEI, enriched)
+  }
+
+  // Truy vấn song song 2 chi nhánh còn lại (mô hình ngang hàng, hoạt động ngay cả khi Máy Tổng offline)
+  const peerBranches = (["Q1", "Q7", "TD"] as BranchCode[]).filter(
+    (b) => b !== branch
+  )
+  const peerOnlineBranches: BranchCode[] = []
+  await Promise.all(
+    peerBranches.map(async (peerCode) => {
+      try {
+        const peerPool = await withTimeout(
+          getBranchPool(peerCode),
+          3500,
+          peerCode
+        )
+        const peerRes = await peerPool
+          .request()
+          .input("DefaultTenCN", sql.NVarChar(50), BRANCH_CONFIGS[peerCode].shortName)
+          .query<
+            Omit<
+              GlobalSoldImeiLookup,
+              "NgayBan" | "HetHanBaoHanh" | "ConHanBH"
+            > & { NgayBan: Date | null }
+          >(`
+            SELECT
+              RTRIM(dt.IMEI) AS IMEI,
+              RTRIM(dt.MaSP) AS MaSP,
+              sp.TenSP,
+              sp.HangSX,
+              sp.ThoiHanBH,
+              RTRIM(ct.MaHD) AS MaHD,
+              ISNULL(RTRIM(hd.MaCN), RTRIM(dt.MaCN)) AS MaCN_Mua,
+              ISNULL(cn.TenCN, @DefaultTenCN) AS TenCN_Mua,
+              hd.NgayLap AS NgayBan,
+              kh.HoTen AS TenKH,
+              RTRIM(kh.SoDienThoai) AS SoDienThoaiKH
+            FROM dbo.DienThoai dt
+            JOIN dbo.SanPham sp ON sp.MaSP = dt.MaSP
+            LEFT JOIN dbo.ChiTietHoaDon ct ON ct.IMEI = dt.IMEI
+            LEFT JOIN dbo.HoaDon hd ON hd.MaHD = ct.MaHD
+            LEFT JOIN dbo.ChiNhanh cn ON cn.MaCN = hd.MaCN
+            LEFT JOIN dbo.KhachHang kh ON kh.MaKH = hd.MaKH
+            WHERE dt.TrangThai = 'DA_BAN'
+          `)
+        peerOnlineBranches.push(peerCode)
+        for (const row of peerRes.recordset) {
+          const enriched = enrichWarrantyDates(row)
+          globalMap.set(enriched.IMEI, enriched)
+        }
+      } catch {
+        // peer branch offline
+      }
     })
   )
 
-  const globalMap = new Map<string, GlobalSoldImeiLookup>()
-  for (const item of globalSoldImeis) {
-    globalMap.set(item.IMEI, item)
-  }
-
+  // Bổ sung thêm dữ liệu từ QLCHDT_TONG (nếu online) để phủ trường hợp 1 chi nhánh ngang hàng đang tắt
+  let tongOnline = false
   try {
     const tongPool = await tryGetTongPoolQuick()
     const tongSoldRes = await tongPool.request().query<
-      Omit<GlobalSoldImeiLookup, "NgayBan"> & { NgayBan: Date | null }
+      Omit<GlobalSoldImeiLookup, "NgayBan" | "HetHanBaoHanh" | "ConHanBH"> & {
+        NgayBan: Date | null
+      }
     >(`
       SELECT
-        dt.IMEI,
-        dt.MaSP,
+        RTRIM(dt.IMEI) AS IMEI,
+        RTRIM(dt.MaSP) AS MaSP,
         sp.TenSP,
         sp.HangSX,
         sp.ThoiHanBH,
-        ct.MaHD,
-        ISNULL(hd.MaCN, dt.MaCN) AS MaCN_Mua,
+        RTRIM(ct.MaHD) AS MaHD,
+        ISNULL(RTRIM(hd.MaCN), RTRIM(dt.MaCN)) AS MaCN_Mua,
         cn.TenCN AS TenCN_Mua,
         hd.NgayLap AS NgayBan,
         kh.HoTen AS TenKH,
-        kh.SoDienThoai AS SoDienThoaiKH
+        RTRIM(kh.SoDienThoai) AS SoDienThoaiKH
       FROM dbo.DienThoai dt
       JOIN dbo.SanPham sp ON sp.MaSP = dt.MaSP
       LEFT JOIN dbo.ChiTietHoaDon ct ON ct.IMEI = dt.IMEI
@@ -721,20 +813,24 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
       ORDER BY ISNULL(hd.MaCN, dt.MaCN), hd.NgayLap DESC, dt.IMEI
     `)
     tongOnline = true
-    globalSoldImeis = tongSoldRes.recordset.map((item) => ({
-      ...item,
-      NgayBan: item.NgayBan ? toIso(item.NgayBan) : null,
-    }))
-    globalMap.clear()
-    for (const item of globalSoldImeis) {
-      globalMap.set(item.IMEI, item)
+    for (const item of tongSoldRes.recordset) {
+      const enriched = enrichWarrantyDates(item)
+      if (!globalMap.has(enriched.IMEI)) {
+        globalMap.set(enriched.IMEI, enriched)
+      }
     }
   } catch {
     tongOnline = false
   }
 
+  const globalSoldImeis = Array.from(globalMap.values()).sort((a, b) => {
+    const tA = a.NgayBan ? new Date(a.NgayBan).getTime() : 0
+    const tB = b.NgayBan ? new Date(b.NgayBan).getTime() : 0
+    return tB - tA
+  })
+
   const warranties: PhieuBaoHanhItem[] = warrantiesRes.recordset.map((w) => {
-    const origin = globalMap.get(w.IMEI)
+    const origin = globalMap.get(w.IMEI.trim())
     return {
       ...w,
       MaSP: w.MaSP || origin?.MaSP || "",
@@ -756,6 +852,7 @@ export async function getBranchBaoHanhData(branch: BranchCode) {
     soldImeis: globalSoldImeis,
     staff: staffRes.recordset,
     tongOnline,
+    peerOnlineBranches,
   }
 }
 
@@ -834,6 +931,7 @@ export async function getBranchSyncComparison(
   let branchServer = cfg.subscriberServer
   let branchDatabase = cfg.databaseLabel
   let branchCounts: Record<string, number> = {}
+  let linkedServers: LinkedServerStatus[] = []
 
   try {
     const branchPool = await getBranchPool(branch)
@@ -862,6 +960,28 @@ export async function getBranchSyncComparison(
     branchServer = metaRes.recordset[0]?.srv || branchServer
     branchDatabase = metaRes.recordset[0]?.db || branchDatabase
     branchCounts = countRes.recordset[0] || {}
+
+    try {
+      const lsRes = await branchPool.request().query<{
+        name: string
+        data_source: string
+        is_rpc_out_enabled: boolean
+        is_data_access_enabled: boolean
+      }>(`
+        SELECT name, data_source, is_rpc_out_enabled, is_data_access_enabled
+        FROM sys.servers
+        WHERE is_linked = 1 AND name IN ('LINK1', 'LINK2')
+        ORDER BY name
+      `)
+      linkedServers = lsRes.recordset.map((r) => ({
+        name: r.name,
+        dataSource: r.data_source,
+        rpcOut: Boolean(r.is_rpc_out_enabled),
+        dataAccess: Boolean(r.is_data_access_enabled),
+      }))
+    } catch {
+      linkedServers = []
+    }
   } catch {
     branchOnline = false
   }
@@ -993,6 +1113,7 @@ export async function getBranchSyncComparison(
     checkedAt,
     rows,
     subscription,
+    linkedServers,
     tongError,
   }
 }

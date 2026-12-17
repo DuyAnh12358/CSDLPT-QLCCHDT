@@ -6,6 +6,8 @@ import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { NotifyProvider } from "@/components/notify-provider"
+import { RoleProvider } from "@/components/role-provider"
+import { SiteHealthProvider } from "@/components/site-health-provider"
 import { AppShell } from "@/components/app-shell"
 import { DbStatusBadge } from "@/components/db-status-badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -19,9 +21,9 @@ const fontMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "CellphoneX — Quản Trị Máy Chủ Tổng (QLCHDT_TONG)",
+  title: "CellphoneX — Hệ thống Quản trị Nội bộ",
   description:
-    "Hệ thống quản lý cơ sở dữ liệu phân tán chuỗi cửa hàng điện thoại CellphoneX — Máy chủ tổng (Publisher & Distributor)",
+    "Hệ thống quản lý bán hàng, kho thiết bị, bảo hành và vận hành chuỗi cửa hàng CellphoneX",
 }
 
 export default function RootLayout({
@@ -39,15 +41,21 @@ export default function RootLayout({
         <ThemeProvider>
           <TooltipProvider>
             <NotifyProvider>
-              <AppShell
-                statusSlot={
-                  <Suspense fallback={<Skeleton className="h-7 w-40 rounded-lg" />}>
-                    <DbStatusBadge />
-                  </Suspense>
-                }
-              >
-                {children}
-              </AppShell>
+              <RoleProvider>
+                <SiteHealthProvider>
+                  <AppShell
+                    statusSlot={
+                      <Suspense
+                        fallback={<Skeleton className="h-7 w-40 rounded-lg" />}
+                      >
+                        <DbStatusBadge />
+                      </Suspense>
+                    }
+                  >
+                    {children}
+                  </AppShell>
+                </SiteHealthProvider>
+              </RoleProvider>
             </NotifyProvider>
           </TooltipProvider>
         </ThemeProvider>

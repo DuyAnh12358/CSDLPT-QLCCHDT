@@ -1,18 +1,25 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 import {
+  LockIcon,
   PencilIcon,
+  PlusIcon,
   SearchIcon,
   ShieldCheckIcon,
   SmartphoneIcon,
-  CopyCheckIcon,
-  LockIcon,
+  Trash2Icon,
 } from "lucide-react"
 import type { SanPham } from "@/lib/types"
 import { formatVND } from "@/lib/format"
-import { updateSanPhamAction } from "@/app/actions/tong-actions"
+import {
+  createSanPhamAction,
+  deleteSanPhamAction,
+  updateSanPhamAction,
+} from "@/app/actions/tong-actions"
 import { useNotify } from "@/components/notify-provider"
+import { useRole } from "@/components/role-provider"
 import {
   FormDialogBody,
   FormDialogFooter,
@@ -20,6 +27,7 @@ import {
   FormField,
   FormSection,
 } from "@/components/form-section"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -58,10 +66,15 @@ export function SanPhamManager({
 }: {
   initialItems: SanPham[]
 }) {
+  const router = useRouter()
   const { notify } = useNotify()
+  const { can, deniedReason } = useRole()
+  const canManage = can("tongManageCatalog")
+
   const [search, setSearch] = React.useState("")
   const [brandFilter, setBrandFilter] = React.useState("ALL")
   const [dialogOpen, setDialogOpen] = React.useState(false)
+  const [dialogMode, setDialogMode] = React.useState<"create" | "edit">("edit")
   const [isPending, startTransition] = React.useTransition()
 
   const [form, setForm] = React.useState({
@@ -70,8 +83,7 @@ export function SanPhamManager({
     HangSX: "",
     DungLuong: "",
     MauSac: "",
-    GiaBan: 0,
-    CurrentGiaBan: 0,
+    GiaBan: 10000000,
     ThoiHanBH: 12,
   })
 
@@ -93,7 +105,22 @@ export function SanPhamManager({
     })
   }, [initialItems, search, brandFilter])
 
+  function openCreate() {
+    setDialogMode("create")
+    setForm({
+      MaSP: "",
+      TenSP: "",
+      HangSX: "Apple",
+      DungLuong: "256GB",
+      MauSac: "Đen",
+      GiaBan: 19990000,
+      ThoiHanBH: 12,
+    })
+    setDialogOpen(true)
+  }
+
   function openEdit(item: SanPham) {
+    setDialogMode("edit")
     setForm({
       MaSP: item.MaSP,
       TenSP: item.TenSP,
@@ -101,7 +128,6 @@ export function SanPhamManager({
       DungLuong: item.DungLuong || "",
       MauSac: item.MauSac || "",
       GiaBan: item.GiaBan,
-      CurrentGiaBan: item.GiaBan,
       ThoiHanBH: item.ThoiHanBH,
     })
     setDialogOpen(true)
@@ -109,21 +135,55 @@ export function SanPhamManager({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    startTransition(async () => {
-      const res = await updateSanPhamAction({
-        MaSP: form.MaSP,
-        GiaBan: form.GiaBan,
+    if (!canManage) {
+      notify({
+        title: "Chỉ Quản trị chuỗi mới được sửa danh mục",
+        description: deniedReason("tongManageCatalog"),
+        variant: "error",
       })
+      return
+    }
+    startTransition(async () => {
+      const res =
+        dialogMode === "create"
+          ? await createSanPhamAction(form)
+          : await updateSanPhamAction(form)
+
       if (res.ok) {
         notify({
-          title: "Cập nhật giá bán thành công",
+          title:
+            dialogMode === "create"
+              ? "Thêm sản phẩm thành công"
+              : "Cập nhật sản phẩm thành công",
           description: res.message,
           variant: "success",
         })
         setDialogOpen(false)
+        router.refresh()
       } else {
         notify({
-          title: "Không thể cập nhật giá bán",
+          title: "Không thể lưu sản phẩm",
+          description: res.message,
+          variant: "error",
+        })
+      }
+    })
+  }
+
+  function handleDelete(item: SanPham) {
+    if (!canManage) return
+    startTransition(async () => {
+      const res = await deleteSanPhamAction({ MaSP: item.MaSP })
+      if (res.ok) {
+        notify({
+          title: "Đã xóa sản phẩm",
+          description: res.message,
+          variant: "success",
+        })
+        router.refresh()
+      } else {
+        notify({
+          title: "Không thể xóa sản phẩm",
           description: res.message,
           variant: "error",
         })
@@ -133,19 +193,34 @@ export function SanPhamManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">
-          Danh mục Sản phẩm & Chính sách Bảo hành
-        </h2>
-        <Badge variant="secondary" className="gap-1">
-          <CopyCheckIcon className="size-3" />
-          Nhân bản toàn bộ (3 Sites)
-        </Badge>
-        <Badge variant="outline" className="gap-1">
-          <LockIcon className="size-3" />
-          Chỉ cho phép sửa Giá bán
-        </Badge>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold">
+            Danh mục Sản phẩm & Chính sách Bảo hành
+          </h2>
+        </div>
+
+        <Button
+          disabled={!canManage}
+          title={
+            canManage ? "Thêm sản phẩm mới" : deniedReason("tongManageCatalog")
+          }
+          onClick={openCreate}
+        >
+          <PlusIcon className="size-4" />
+          Thêm Sản phẩm mới
+        </Button>
       </div>
+
+      {!canManage && (
+        <Alert className="border-amber-500/40 bg-amber-500/5">
+          <LockIcon className="text-amber-600" />
+          <AlertTitle>Chế độ chỉ xem danh mục</AlertTitle>
+          <AlertDescription>
+            {deniedReason("tongManageCatalog")}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <Tabs defaultValue="catalog">
         <TabsList>
@@ -203,7 +278,7 @@ export function SanPhamManager({
                     <TableHead>Cấu hình / Màu</TableHead>
                     <TableHead className="text-right">Giá niêm yết</TableHead>
                     <TableHead className="text-center">Bảo hành</TableHead>
-                    <TableHead className="text-center">Tồn kho 3 Site</TableHead>
+                    <TableHead className="text-center">Tổng tồn kho</TableHead>
                     <TableHead className="text-center">IMEI (Kho/Bán)</TableHead>
                     <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
@@ -219,50 +294,74 @@ export function SanPhamManager({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filtered.map((item) => (
-                      <TableRow key={item.MaSP}>
-                        <TableCell className="font-mono font-semibold">
-                          {item.MaSP}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {item.TenSP}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{item.HangSX}</Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {[item.DungLuong, item.MauSac]
-                            .filter(Boolean)
-                            .join(" • ") || "—"}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-medium text-primary">
-                          {formatVND(item.GiaBan)}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Badge variant="secondary">
-                            {item.ThoiHanBH} tháng
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-center font-mono">
-                          {item.TongTonKho}
-                        </TableCell>
-                        <TableCell className="text-center font-mono text-xs">
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            {item.SoIMEITrongKho}
-                          </span>{" "}
-                          / <span>{item.SoIMEIDaBan}</span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => openEdit(item)}
-                          >
-                            <PencilIcon className="size-3" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    filtered.map((item) => {
+                      const hasRefs =
+                        (item.TongTonKho ?? 0) > 0 ||
+                        (item.SoIMEITrongKho ?? 0) > 0 ||
+                        (item.SoIMEIDaBan ?? 0) > 0
+                      return (
+                        <TableRow key={item.MaSP}>
+                          <TableCell className="font-mono font-semibold">
+                            {item.MaSP}
+                          </TableCell>
+                          <TableCell className="font-medium">
+                            {item.TenSP}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{item.HangSX}</Badge>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {[item.DungLuong, item.MauSac]
+                              .filter(Boolean)
+                              .join(" • ") || "—"}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-medium text-primary">
+                            {formatVND(item.GiaBan)}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Badge variant="secondary">
+                              {item.ThoiHanBH} tháng
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-center font-mono">
+                            {item.TongTonKho}
+                          </TableCell>
+                          <TableCell className="text-center font-mono text-xs">
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              {item.SoIMEITrongKho}
+                            </span>{" "}
+                            / <span>{item.SoIMEIDaBan}</span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                disabled={!canManage}
+                                title="Sửa thông tin, giá bán & thời hạn bảo hành"
+                                onClick={() => openEdit(item)}
+                              >
+                                <PencilIcon className="size-3" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                className="text-destructive hover:text-destructive"
+                                disabled={!canManage || isPending || hasRefs}
+                                title={
+                                  hasRefs
+                                    ? "Không thể xóa sản phẩm đã có tồn kho hoặc IMEI"
+                                    : "Xóa sản phẩm"
+                                }
+                                onClick={() => handleDelete(item)}
+                              >
+                                <Trash2Icon className="size-3" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
                   )}
                 </TableBody>
               </Table>
@@ -285,16 +384,18 @@ export function SanPhamManager({
                       </Badge>
                     </CardTitle>
                     <CardDescription>
-                      Áp dụng cố định cho {items.length} dòng máy tại cả 3 chi nhánh
+                      Áp dụng thống nhất cho {items.length} dòng máy tại toàn bộ
+                      chi nhánh
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2 text-xs text-muted-foreground">
                     <p>
-                      • Tiếp nhận bảo hành liên chi nhánh bằng số{" "}
-                      <strong className="text-foreground">IMEI 15 số</strong>.
+                      • Hỗ trợ tiếp nhận bảo hành tại mọi chi nhánh bằng số{" "}
+                      <strong className="text-foreground">IMEI 15 chữ số</strong>.
                     </p>
                     <p>
-                      • Các thuộc tính cấu hình và thời hạn bảo hành được khóa cố định trên hệ thống.
+                      • Thời hạn bảo hành được tính tự động từ ngày xuất hóa đơn
+                      bán hàng.
                     </p>
                   </CardContent>
                 </Card>
@@ -304,88 +405,160 @@ export function SanPhamManager({
         </TabsContent>
       </Tabs>
 
-      {/* Price-Only Edit Dialog */}
+      {/* Create / Edit SanPham Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
           <form onSubmit={handleSave}>
             <FormDialogHeader>
-              <DialogTitle>Cập nhật giá bán — {form.TenSP}</DialogTitle>
+              <DialogTitle>
+                {dialogMode === "create"
+                  ? "Thêm Sản phẩm mới"
+                  : `Cập nhật Sản phẩm — ${form.MaSP}`}
+              </DialogTitle>
               <DialogDescription>
-                Chỉ cập nhật giá bán niêm yết trên danh mục sản phẩm chung.
+                {dialogMode === "create"
+                  ? "Sản phẩm mới sẽ áp dụng đồng bộ trên toàn hệ thống chi nhánh."
+                  : "Cập nhật thông tin hiển thị, giá niêm yết và thời hạn bảo hành."}
               </DialogDescription>
             </FormDialogHeader>
 
             <FormDialogBody>
-              <FormSection
-                variant="muted"
-                title="Thông tin sản phẩm (Cố định)"
-                badge={
-                  <Badge variant="outline" className="font-mono">
-                    {form.MaSP}
-                  </Badge>
-                }
-              >
-                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">Hãng sản xuất</p>
-                    <p className="mt-0.5 font-medium text-foreground">
-                      {form.HangSX}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Phiên bản / Màu</p>
-                    <p className="mt-0.5 font-medium text-foreground">
-                      {[form.DungLuong, form.MauSac]
-                        .filter(Boolean)
-                        .join(" • ") || "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Thời hạn bảo hành</p>
-                    <p className="mt-0.5 font-medium text-foreground">
-                      {form.ThoiHanBH} tháng
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Giá hiện tại</p>
-                    <p className="mt-0.5 font-mono font-semibold text-foreground">
-                      {formatVND(form.CurrentGiaBan)}
-                    </p>
-                  </div>
+              <FormSection variant="muted" title="Thông tin sản phẩm">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    htmlFor="MaSP"
+                    label="Mã sản phẩm *"
+                    hint="Tối đa 10 ký tự (VD: IP17AIR256)"
+                  >
+                    <Input
+                      id="MaSP"
+                      className="h-9 font-mono uppercase"
+                      value={form.MaSP}
+                      maxLength={10}
+                      disabled={dialogMode === "edit"}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          MaSP: e.target.value.toUpperCase(),
+                        }))
+                      }
+                      placeholder="VD: IP17AIR256"
+                      required
+                    />
+                  </FormField>
+
+                  <FormField htmlFor="HangSX" label="Hãng sản xuất *">
+                    <Input
+                      id="HangSX"
+                      className="h-9"
+                      value={form.HangSX}
+                      maxLength={50}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, HangSX: e.target.value }))
+                      }
+                      placeholder="Apple / Samsung / Xiaomi / OPPO"
+                      required
+                    />
+                  </FormField>
+                </div>
+
+                <FormField htmlFor="TenSP" label="Tên sản phẩm *">
+                  <Input
+                    id="TenSP"
+                    className="h-9"
+                    value={form.TenSP}
+                    maxLength={100}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, TenSP: e.target.value }))
+                    }
+                    placeholder="VD: iPhone 17 Air"
+                    required
+                  />
+                </FormField>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField htmlFor="DungLuong" label="Dung lượng">
+                    <Input
+                      id="DungLuong"
+                      className="h-9"
+                      value={form.DungLuong}
+                      maxLength={20}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, DungLuong: e.target.value }))
+                      }
+                      placeholder="128GB / 256GB / 512GB"
+                    />
+                  </FormField>
+
+                  <FormField htmlFor="MauSac" label="Màu sắc">
+                    <Input
+                      id="MauSac"
+                      className="h-9"
+                      value={form.MauSac}
+                      maxLength={30}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, MauSac: e.target.value }))
+                      }
+                      placeholder="Đen / Bạc / Xanh / Cam"
+                    />
+                  </FormField>
                 </div>
               </FormSection>
 
               <FormSection
                 variant="accent"
-                title="Điều chỉnh giá bán mới"
-                badge={<Badge variant="secondary">Nhân bản 3 Site</Badge>}
+                title="Giá bán & Chính sách bảo hành"
               >
-                <FormField
-                  htmlFor="GiaBan"
-                  label={
-                    <span className="font-semibold text-primary">
-                      Giá bán niêm yết (VNĐ) *
-                    </span>
-                  }
-                  hint={`Hiển thị xem trước: ${formatVND(form.GiaBan)}`}
-                >
-                  <Input
-                    id="GiaBan"
-                    type="number"
-                    className="h-9 font-mono"
-                    min={100000}
-                    step={10000}
-                    value={form.GiaBan}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        GiaBan: Number(e.target.value || 0),
-                      }))
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <FormField
+                    htmlFor="GiaBan"
+                    className="sm:col-span-2"
+                    label={
+                      <span className="font-semibold text-primary">
+                        Giá bán niêm yết (VNĐ) *
+                      </span>
                     }
-                    autoFocus
-                    required
-                  />
-                </FormField>
+                    hint={`Hiển thị: ${formatVND(form.GiaBan)}`}
+                  >
+                    <Input
+                      id="GiaBan"
+                      type="number"
+                      className="h-9 font-mono"
+                      min={100000}
+                      step={10000}
+                      value={form.GiaBan}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          GiaBan: Number(e.target.value || 0),
+                        }))
+                      }
+                      required
+                    />
+                  </FormField>
+
+                  <FormField
+                    htmlFor="ThoiHanBH"
+                    label="Bảo hành (tháng) *"
+                    hint="1 – 60 tháng"
+                  >
+                    <Input
+                      id="ThoiHanBH"
+                      type="number"
+                      className="h-9 font-mono"
+                      min={1}
+                      max={60}
+                      value={form.ThoiHanBH}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          ThoiHanBH: parseInt(e.target.value || "12", 10),
+                        }))
+                      }
+                      required
+                    />
+                  </FormField>
+                </div>
               </FormSection>
             </FormDialogBody>
 
@@ -398,7 +571,11 @@ export function SanPhamManager({
                 Hủy
               </Button>
               <Button type="submit" disabled={isPending}>
-                {isPending ? "Đang cập nhật..." : "Lưu giá bán mới"}
+                {isPending
+                  ? "Đang lưu..."
+                  : dialogMode === "create"
+                    ? "Thêm sản phẩm"
+                    : "Lưu thay đổi"}
               </Button>
             </FormDialogFooter>
           </form>

@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { getConnectionHealth, getDashboardData } from "@/lib/queries"
 import { formatDateTime, formatNumber, formatVND } from "@/lib/format"
+import { TongRevenueFilterCard } from "@/components/tong-revenue-filter"
 import {
   Card,
   CardAction,
@@ -51,39 +52,32 @@ export default async function OverviewPage() {
       <div className="flex flex-col justify-between gap-4 rounded-2xl border bg-card p-5 ring-1 ring-foreground/5 sm:flex-row sm:items-center">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="default">Máy Chủ Tổng • Publisher & Distributor</Badge>
-            <Badge variant="outline" className="font-mono">
-              {health.serverInstance} / {health.database}
-            </Badge>
+            <Badge variant="default">Trụ sở chính • Quản trị toàn chuỗi</Badge>
           </div>
           <h2 className="text-xl font-semibold tracking-tight">
-            Trung tâm Quản trị CSDL Toàn hệ thống CellphoneX
+            Tổng quan Hệ thống CellphoneX
           </h2>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" render={<Link href="/san-pham" />} nativeButton={false}>
             <SmartphoneIcon className="size-4" />
-            Quản lý Danh mục chung
+            Danh mục sản phẩm
           </Button>
           <Button render={<Link href="/phan-tan-dong-bo" />} nativeButton={false}>
             <NetworkIcon className="size-4" />
-            Phân mảnh & Đồng bộ
+            Trạng thái & Đồng bộ
           </Button>
         </div>
       </div>
 
-      {/* Read-only SQL warning */}
+      {/* Read-only warning */}
       {health.connected && !health.canWrite && (
         <Alert className="border-amber-500/40 bg-amber-500/5">
           <InfoIcon className="text-amber-600 dark:text-amber-400" />
-          <AlertTitle>
-            Cảnh báo quyền ghi: Tài khoản <code className="font-mono">{health.user}</code> hiện chỉ có quyền đọc (SELECT)
-          </AlertTitle>
+          <AlertTitle>Tài khoản hiện đang ở chế độ chỉ xem</AlertTitle>
           <AlertDescription>
-            Để bật Thêm / Sửa / Xóa trên DB Tổng, chạy lệnh trên SQL Server:{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-              USE QLCHDT_TONG; ALTER ROLE db_datawriter ADD MEMBER [{health.user}];
-            </code>
+            Vui lòng liên hệ bộ phận quản trị hệ thống để được cấp quyền chỉnh
+            sửa dữ liệu.
           </AlertDescription>
         </Alert>
       )}
@@ -281,7 +275,7 @@ export default async function OverviewPage() {
                           {w.MaPBH}
                         </span>
                         {isCrossSite && (
-                          <Badge variant="secondary">Bảo hành chéo Site</Badge>
+                          <Badge variant="secondary">Liên chi nhánh</Badge>
                         )}
                       </div>
                       <Badge variant="outline">{w.TrangThai}</Badge>
@@ -319,7 +313,7 @@ export default async function OverviewPage() {
 
             <div className="pt-2">
               <p className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Hóa đơn mới đồng bộ về Máy chủ tổng
+                Hóa đơn gần nhất
               </p>
               <div className="space-y-1.5">
                 {data.recentInvoices.slice(0, 3).map((inv) => (
@@ -347,15 +341,13 @@ export default async function OverviewPage() {
         </Card>
       </div>
 
-      {/* Chức năng 1: Bảng đối chiếu tồn kho toàn hệ thống trên Máy chủ tổng */}
+      {/* Đối chiếu doanh thu theo kỳ (lọc ngày/năm trên QLCHDT_TONG) */}
+      <TongRevenueFilterCard />
+
+      {/* Bảng tổng hợp tồn kho toàn hệ thống */}
       <Card>
         <CardHeader>
-          <CardTitle>
-            Tồn kho Toàn hệ thống (MaSP × 3 Chi nhánh)
-          </CardTitle>
-          <CardDescription className="text-xs text-amber-600 dark:text-amber-400">
-            Lưu ý: Số liệu có thể trễ hơn thực tế tại từng site nếu chưa đồng bộ.
-          </CardDescription>
+          <CardTitle>Tồn kho Toàn hệ thống theo Chi nhánh</CardTitle>
           <CardAction>
             <Button
               variant="outline"
@@ -378,7 +370,7 @@ export default async function OverviewPage() {
                 <TableHead className="text-right">Giá niêm yết</TableHead>
                 {data.branches.map((b) => (
                   <TableHead key={b.MaCN} className="text-center">
-                    Site {b.MaCN}
+                    CN {b.MaCN}
                   </TableHead>
                 ))}
                 <TableHead className="text-right">Tổng chuỗi</TableHead>

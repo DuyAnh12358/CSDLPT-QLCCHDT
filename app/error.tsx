@@ -30,24 +30,17 @@ export default function ErrorPage({
             <AlertTriangleIcon className="size-5" />
             <CardTitle>
               {branchCfg
-                ? `Không thể tải dữ liệu từ Chi nhánh ${branchCfg.shortName}`
-                : "Không thể tải dữ liệu từ Máy chủ tổng"}
+                ? `Không thể kết nối dữ liệu Chi nhánh ${branchCfg.shortName}`
+                : "Không thể kết nối hệ thống Trụ sở chính"}
             </CardTitle>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Đã xảy ra lỗi khi truy vấn SQL Server{" "}
-            <code className="font-mono">
-              {branchCfg ? branchCfg.databaseLabel : "QLCHDT_TONG"}
-            </code>
-            . Hãy kiểm tra lại kết nối mạng LAN / Tailscale hoặc biến môi trường{" "}
-            <code className="font-mono">
-              {branchCfg ? branchCfg.envKey : "ConnectionStrings__Tong"}
-            </code>
-            .
+            Hệ thống tạm thời không thể tải dữ liệu. Vui lòng kiểm tra kết nối
+            mạng nội bộ hoặc liên hệ bộ phận kỹ thuật, sau đó thử lại.
           </p>
-          <div className="rounded-lg border bg-muted/60 p-3 font-mono text-xs break-all">
+          <div className="rounded-lg border bg-muted/60 p-3 text-xs break-all text-muted-foreground">
             {error.message}
           </div>
           <Button onClick={reset}>

@@ -15,6 +15,7 @@ import type { ConnectionHealth } from "@/lib/queries"
 import type { ChiNhanh, HoaDonSummary, TonKhoItem } from "@/lib/types"
 import { formatDateTime, formatNumber, formatVND } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { BranchChainRevenueCard } from "@/components/branch/branch-chain-revenue-card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -76,10 +77,7 @@ export function BranchDashboardView({
           <div className="flex flex-wrap items-center gap-2">
             <Badge className={cfg.accent.solidBadge}>
               <StoreIcon className="mr-1 size-3" />
-              Chi nhánh {cfg.shortName} ({cfg.code}) • Subscriber
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              {health.serverInstance} / {health.database}
+              Chi nhánh {cfg.shortName} ({cfg.code})
             </Badge>
           </div>
           <h2 className="text-xl font-semibold tracking-tight">
@@ -114,14 +112,14 @@ export function BranchDashboardView({
             nativeButton={false}
           >
             <ArrowLeftRightIcon className="size-4" />
-            Đối chiếu Tổng
+            Đồng bộ dữ liệu
           </Button>
         </div>
       </div>
 
       {!health.connected && (
         <Alert variant="destructive">
-          <AlertTitle>Mất kết nối SQL Server {cfg.shortName}</AlertTitle>
+          <AlertTitle>Mất kết nối dữ liệu Chi nhánh {cfg.shortName}</AlertTitle>
           <AlertDescription>{health.error}</AlertDescription>
         </Alert>
       )}
@@ -155,7 +153,7 @@ export function BranchDashboardView({
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            TonKho: {formatNumber(stats.tongTonKho)} • Đã bán:{" "}
+            Tồn sổ sách: {formatNumber(stats.tongTonKho)} • Đã bán:{" "}
             {formatNumber(stats.imeiDaBan)}
           </CardContent>
         </Card>
@@ -202,10 +200,7 @@ export function BranchDashboardView({
                 Tồn kho tại {cfg.shortName}
               </CardTitle>
               <CardDescription>
-                Dữ liệu thực từ{" "}
-                <code className="font-mono">
-                  {cfg.databaseLabel}.dbo.TonKho
-                </code>
+                Số lượng máy tồn hiện có theo từng sản phẩm
               </CardDescription>
             </div>
             <Button
@@ -260,11 +255,10 @@ export function BranchDashboardView({
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
                 <ReceiptTextIcon className={cn("size-4", cfg.accent.text)} />
-                Hóa đơn gần nhất tại {cfg.shortName}
+                Hóa đơn gần nhất
               </CardTitle>
               <CardDescription>
-                Mới nhất từ <code className="font-mono">HoaDon</code> tại{" "}
-                {cfg.code}
+                Giao dịch bán hàng mới nhất tại {cfg.shortName}
               </CardDescription>
             </div>
             <Button
@@ -319,6 +313,8 @@ export function BranchDashboardView({
           </CardContent>
         </Card>
       </div>
+      {/* Thống kê doanh thu toàn chuỗi qua Linked Server (sp_DoanhThuToanChuoi) */}
+      <BranchChainRevenueCard branch={branch} />
     </div>
   )
 }

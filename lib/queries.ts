@@ -5,8 +5,10 @@ import type {
   ChiTietHoaDonItem,
   DienThoaiIMEI,
   DoanhThuChiNhanh,
+  FragmentationIntegrityStats,
   HoaDonSummary,
   KhachHang,
+  LinkedServerStatus,
   MergePublicationInfo,
   NhanVien,
   PhieuBaoHanhItem,
@@ -746,6 +748,7 @@ export interface ChainBranchSyncSnapshot {
   canWrite: boolean
   error?: string
   counts: Record<string, number>
+  linkedServers: LinkedServerStatus[]
   subscription: {
     status: number
     lastSyncDate: string | null
@@ -763,6 +766,13 @@ export interface ReplicationAndFragmentationPayload {
   publications: MergePublicationInfo[]
   chiNhanhList: ChiNhanh[]
   tonKhoAll: { MaCN: string; MaSP: string; TenSP: string; SoLuong: number }[]
+  dienThoaiAll: {
+    MaCN: string
+    IMEI: string
+    MaSP: string
+    TenSP: string
+    TrangThai: string
+  }[]
   nhanVienAll: { MaCN: string; MaNV: string; HoTen: string; ChucVu: string }[]
   hoaDonAll: {
     MaCN: string
@@ -772,6 +782,22 @@ export interface ReplicationAndFragmentationPayload {
     NgayLap: string
   }[]
   chiTietHDAll: { MaHD: string; MaCN_HD: string; IMEI: string; DonGia: number }[]
+  phieuChuyenAll: {
+    MaPC: string
+    MaCN_Di: string
+    MaCN_Den: string
+    MaNV: string
+    NgayChuyen: string
+  }[]
+  chiTietPCAll: { MaPC: string; MaCN_Di: string; IMEI: string }[]
+  phieuBaoHanhAll: {
+    MaPBH: string
+    MaCN_TiepNhan: string
+    IMEI: string
+    TrangThai: string
+    NgayNhan: string
+  }[]
+  integrity: FragmentationIntegrityStats | null
   tongBranchCounts: Record<BranchCode, Record<string, number>> | null
   branchSnapshots: ChainBranchSyncSnapshot[]
 }
@@ -803,8 +829,21 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
       const start = Date.now()
       try {
         const pool = await withTimeout(getBranchPool(code), 4000, cfg.shortName)
-        const [metaRes, permRes, countRes, cnRes, tkRes, nvRes, hdRes, cthdRes] =
-          await Promise.all([
+        const [
+          metaRes,
+          permRes,
+          countRes,
+          cnRes,
+          tkRes,
+          dtRes,
+          nvRes,
+          hdRes,
+          cthdRes,
+          pcRes,
+          ctpcRes,
+          bhRes,
+          lsRes,
+        ] = await Promise.all([
             pool
               .request()
               .query<{ srv: string; db: string }>(
@@ -832,6 +871,19 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
               JOIN dbo.SanPham sp ON sp.MaSP = tk.MaSP
               WHERE tk.MaCN = '${code}'
               ORDER BY tk.MaSP
+            `),
+            pool.request().query<{
+              MaCN: string
+              IMEI: string
+              MaSP: string
+              TenSP: string
+              TrangThai: string
+            }>(`
+              SELECT RTRIM(dt.MaCN) AS MaCN, RTRIM(dt.IMEI) AS IMEI, RTRIM(dt.MaSP) AS MaSP, sp.TenSP, RTRIM(dt.TrangThai) AS TrangThai
+              FROM dbo.DienThoai dt
+              JOIN dbo.SanPham sp ON sp.MaSP = dt.MaSP
+              WHERE dt.MaCN = '${code}'
+              ORDER BY dt.TrangThai DESC, dt.IMEI
             `),
             pool.request().query<{
               MaCN: string
@@ -868,6 +920,55 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
               WHERE hd.MaCN = '${code}'
               ORDER BY ct.MaHD
             `),
+            pool.request().query<{
+              MaPC: string
+              MaCN_Di: string
+              MaCN_Den: string
+              MaNV: string
+              NgayChuyen: Date
+            }>(`
+              SELECT RTRIM(MaPC) AS MaPC, RTRIM(MaCN_Di) AS MaCN_Di, RTRIM(MaCN_Den) AS MaCN_Den, RTRIM(MaNV) AS MaNV, NgayChuyen
+              FROM dbo.PhieuChuyen
+              WHERE MaCN_Di = '${code}'
+              ORDER BY MaPC
+            `),
+            pool.request().query<{
+              MaPC: string
+              MaCN_Di: string
+              IMEI: string
+            }>(`
+              SELECT RTRIM(ct.MaPC) AS MaPC, RTRIM(pc.MaCN_Di) AS MaCN_Di, RTRIM(ct.IMEI) AS IMEI
+              FROM dbo.ChiTietPhieuChuyen ct
+              JOIN dbo.PhieuChuyen pc ON pc.MaPC = ct.MaPC
+              WHERE pc.MaCN_Di = '${code}'
+              ORDER BY ct.MaPC, ct.IMEI
+            `),
+            pool.request().query<{
+              MaPBH: string
+              MaCN_TiepNhan: string
+              IMEI: string
+              TrangThai: string
+              NgayNhan: Date
+            }>(`
+              SELECT RTRIM(MaPBH) AS MaPBH, RTRIM(MaCN_TiepNhan) AS MaCN_TiepNhan, RTRIM(IMEI) AS IMEI, RTRIM(TrangThai) AS TrangThai, NgayNhan
+              FROM dbo.PhieuBaoHanh
+              WHERE MaCN_TiepNhan = '${code}'
+              ORDER BY MaPBH
+            `),
+            pool
+              .request()
+              .query<{
+                name: string
+                data_source: string
+                is_rpc_out_enabled: boolean
+                is_data_access_enabled: boolean
+              }>(`
+                SELECT name, data_source, is_rpc_out_enabled, is_data_access_enabled
+                FROM sys.servers
+                WHERE is_linked = 1 AND name IN ('LINK1', 'LINK2')
+                ORDER BY name
+              `)
+              .catch(() => ({ recordset: [] })),
           ])
 
         const perms = new Set(
@@ -881,11 +982,18 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
           database: metaRes.recordset[0]?.db || cfg.databaseLabel,
           canWrite: perms.has("INSERT") && perms.has("UPDATE"),
           counts: countRes.recordset[0] || {},
+          linkedServers: lsRes.recordset.map<LinkedServerStatus>((s) => ({
+            name: s.name,
+            dataSource: s.data_source,
+            rpcOut: Boolean(s.is_rpc_out_enabled),
+            dataAccess: Boolean(s.is_data_access_enabled),
+          })),
           chiNhanhList: cnRes.recordset,
           tonKho: tkRes.recordset.map((t) => ({
             ...t,
             SoLuong: Number(t.SoLuong),
           })),
+          dienThoai: dtRes.recordset,
           nhanVien: nvRes.recordset,
           hoaDon: hdRes.recordset.map((h) => ({
             ...h,
@@ -894,6 +1002,15 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
           chiTietHD: cthdRes.recordset.map((c) => ({
             ...c,
             DonGia: Number(c.DonGia),
+          })),
+          phieuChuyen: pcRes.recordset.map((p) => ({
+            ...p,
+            NgayChuyen: p.NgayChuyen.toISOString(),
+          })),
+          chiTietPC: ctpcRes.recordset,
+          phieuBaoHanh: bhRes.recordset.map((b) => ({
+            ...b,
+            NgayNhan: b.NgayNhan.toISOString(),
           })),
         }
       } catch (err) {
@@ -909,11 +1026,16 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
               ? err.message
               : `Không thể kết nối ${cfg.shortName}`,
           counts: {} as Record<string, number>,
+          linkedServers: [] as LinkedServerStatus[],
           chiNhanhList: [] as ChiNhanh[],
           tonKho: [],
+          dienThoai: [],
           nhanVien: [],
           hoaDon: [],
           chiTietHD: [],
+          phieuChuyen: [],
+          chiTietPC: [],
+          phieuBaoHanh: [],
         }
       }
     })
@@ -927,16 +1049,33 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
   let publications: MergePublicationInfo[] = []
   let chiNhanhList: ChiNhanh[] = []
   let tonKhoAll: ReplicationAndFragmentationPayload["tonKhoAll"] = []
+  let dienThoaiAll: ReplicationAndFragmentationPayload["dienThoaiAll"] = []
   let nhanVienAll: ReplicationAndFragmentationPayload["nhanVienAll"] = []
   let hoaDonAll: ReplicationAndFragmentationPayload["hoaDonAll"] = []
   let chiTietHDAll: ReplicationAndFragmentationPayload["chiTietHDAll"] = []
+  let phieuChuyenAll: ReplicationAndFragmentationPayload["phieuChuyenAll"] = []
+  let chiTietPCAll: ReplicationAndFragmentationPayload["chiTietPCAll"] = []
+  let phieuBaoHanhAll: ReplicationAndFragmentationPayload["phieuBaoHanhAll"] = []
+  let integrity: FragmentationIntegrityStats | null = null
   let tongBranchCounts: Record<BranchCode, Record<string, number>> | null = null
 
   try {
     const pool = await withTimeout(getTongPool(), 3500, tongInfo.database)
 
-    const [metaRes, cnRes, tkRes, nvRes, hdRes, cthdRes, ...branchCountRes] =
-      await Promise.all([
+    const [
+      metaRes,
+      cnRes,
+      tkRes,
+      dtRes,
+      nvRes,
+      hdRes,
+      cthdRes,
+      pcRes,
+      ctpcRes,
+      bhRes,
+      integrityRes,
+      ...branchCountRes
+    ] = await Promise.all([
         pool
           .request()
           .query<{ srv: string; db: string }>(
@@ -957,6 +1096,18 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
           FROM dbo.TonKho tk
           JOIN dbo.SanPham sp ON sp.MaSP = tk.MaSP
           ORDER BY tk.MaCN, tk.MaSP
+        `),
+        pool.request().query<{
+          MaCN: string
+          IMEI: string
+          MaSP: string
+          TenSP: string
+          TrangThai: string
+        }>(`
+          SELECT RTRIM(dt.MaCN) AS MaCN, RTRIM(dt.IMEI) AS IMEI, RTRIM(dt.MaSP) AS MaSP, sp.TenSP, RTRIM(dt.TrangThai) AS TrangThai
+          FROM dbo.DienThoai dt
+          JOIN dbo.SanPham sp ON sp.MaSP = dt.MaSP
+          ORDER BY dt.MaCN, dt.TrangThai DESC, dt.IMEI
         `),
         pool.request().query<{
           MaCN: string
@@ -990,6 +1141,62 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
           JOIN dbo.HoaDon hd ON hd.MaHD = ct.MaHD
           ORDER BY hd.MaCN, ct.MaHD
         `),
+        pool.request().query<{
+          MaPC: string
+          MaCN_Di: string
+          MaCN_Den: string
+          MaNV: string
+          NgayChuyen: Date
+        }>(`
+          SELECT RTRIM(MaPC) AS MaPC, RTRIM(MaCN_Di) AS MaCN_Di, RTRIM(MaCN_Den) AS MaCN_Den, RTRIM(MaNV) AS MaNV, NgayChuyen
+          FROM dbo.PhieuChuyen
+          ORDER BY MaCN_Di, MaPC
+        `),
+        pool.request().query<{
+          MaPC: string
+          MaCN_Di: string
+          IMEI: string
+        }>(`
+          SELECT RTRIM(ct.MaPC) AS MaPC, RTRIM(pc.MaCN_Di) AS MaCN_Di, RTRIM(ct.IMEI) AS IMEI
+          FROM dbo.ChiTietPhieuChuyen ct
+          JOIN dbo.PhieuChuyen pc ON pc.MaPC = ct.MaPC
+          ORDER BY pc.MaCN_Di, ct.MaPC, ct.IMEI
+        `),
+        pool.request().query<{
+          MaPBH: string
+          MaCN_TiepNhan: string
+          IMEI: string
+          TrangThai: string
+          NgayNhan: Date
+        }>(`
+          SELECT RTRIM(MaPBH) AS MaPBH, RTRIM(MaCN_TiepNhan) AS MaCN_TiepNhan, RTRIM(IMEI) AS IMEI, RTRIM(TrangThai) AS TrangThai, NgayNhan
+          FROM dbo.PhieuBaoHanh
+          ORDER BY MaCN_TiepNhan, MaPBH
+        `),
+        pool.request().query<{
+          CTHD_ThieuCha: number
+          CTPC_ThieuCha: number
+          NhanVien: number
+          TonKho: number
+          DienThoai: number
+          HoaDon: number
+          ChiTietHoaDon: number
+          PhieuBaoHanh: number
+          PhieuChuyen: number
+          ChiTietPhieuChuyen: number
+        }>(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.ChiTietHoaDon ct LEFT JOIN dbo.HoaDon hd ON hd.MaHD = ct.MaHD WHERE hd.MaHD IS NULL) AS CTHD_ThieuCha,
+            (SELECT COUNT(*) FROM dbo.ChiTietPhieuChuyen ct LEFT JOIN dbo.PhieuChuyen pc ON pc.MaPC = ct.MaPC WHERE pc.MaPC IS NULL) AS CTPC_ThieuCha,
+            (SELECT COUNT(*) FROM dbo.NhanVien) AS NhanVien,
+            (SELECT COUNT(*) FROM dbo.TonKho) AS TonKho,
+            (SELECT COUNT(*) FROM dbo.DienThoai) AS DienThoai,
+            (SELECT COUNT(*) FROM dbo.HoaDon) AS HoaDon,
+            (SELECT COUNT(*) FROM dbo.ChiTietHoaDon) AS ChiTietHoaDon,
+            (SELECT COUNT(*) FROM dbo.PhieuBaoHanh) AS PhieuBaoHanh,
+            (SELECT COUNT(*) FROM dbo.PhieuChuyen) AS PhieuChuyen,
+            (SELECT COUNT(*) FROM dbo.ChiTietPhieuChuyen) AS ChiTietPhieuChuyen
+        `),
         ...branchCodes.map((code) =>
           pool.request().query<Record<string, number>>(`
             SELECT
@@ -1016,6 +1223,7 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
       ...t,
       SoLuong: Number(t.SoLuong),
     }))
+    dienThoaiAll = dtRes.recordset
     nhanVienAll = nvRes.recordset
     hoaDonAll = hdRes.recordset.map((h) => ({
       ...h,
@@ -1025,10 +1233,52 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
       ...c,
       DonGia: Number(c.DonGia),
     }))
+    phieuChuyenAll = pcRes.recordset.map((p) => ({
+      ...p,
+      NgayChuyen: p.NgayChuyen.toISOString(),
+    }))
+    chiTietPCAll = ctpcRes.recordset
+    phieuBaoHanhAll = bhRes.recordset.map((b) => ({
+      ...b,
+      NgayNhan: b.NgayNhan.toISOString(),
+    }))
     tongBranchCounts = {
       Q1: branchCountRes[0].recordset[0] || {},
       Q7: branchCountRes[1].recordset[0] || {},
       TD: branchCountRes[2].recordset[0] || {},
+    }
+
+    const intRow = integrityRes.recordset[0]
+    if (intRow && tongBranchCounts) {
+      const fragTables = [
+        "NhanVien",
+        "TonKho",
+        "DienThoai",
+        "HoaDon",
+        "ChiTietHoaDon",
+        "PhieuChuyen",
+        "ChiTietPhieuChuyen",
+        "PhieuBaoHanh",
+      ] as const
+      const details = fragTables.map((tbl) => {
+        const tongTotal = Number(intRow[tbl] ?? 0)
+        const sumBranches =
+          Number(tongBranchCounts!.Q1[tbl] ?? 0) +
+          Number(tongBranchCounts!.Q7[tbl] ?? 0) +
+          Number(tongBranchCounts!.TD[tbl] ?? 0)
+        return {
+          table: tbl,
+          tongTotal,
+          sumBranches,
+          matched: tongTotal === sumBranches,
+        }
+      })
+      integrity = {
+        cthdThieuCha: Number(intRow.CTHD_ThieuCha ?? 0),
+        ctpcThieuCha: Number(intRow.CTPC_ThieuCha ?? 0),
+        tongMatchesSum: details.every((d) => d.matched),
+        details,
+      }
     }
 
     try {
@@ -1154,9 +1404,13 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
         SoDienThoai: null,
       }))
     tonKhoAll = branchResults.flatMap((b) => b.tonKho)
+    dienThoaiAll = branchResults.flatMap((b) => b.dienThoai)
     nhanVienAll = branchResults.flatMap((b) => b.nhanVien)
     hoaDonAll = branchResults.flatMap((b) => b.hoaDon)
     chiTietHDAll = branchResults.flatMap((b) => b.chiTietHD)
+    phieuChuyenAll = branchResults.flatMap((b) => b.phieuChuyen)
+    chiTietPCAll = branchResults.flatMap((b) => b.chiTietPC)
+    phieuBaoHanhAll = branchResults.flatMap((b) => b.phieuBaoHanh)
   }
 
   const branchSnapshots: ChainBranchSyncSnapshot[] = branchResults.map((b) => {
@@ -1171,6 +1425,7 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
       canWrite: b.canWrite,
       error: b.error,
       counts: b.counts,
+      linkedServers: b.linkedServers,
       subscription: sub
         ? {
             status: sub.status,
@@ -1191,9 +1446,14 @@ export async function getReplicationAndFragmentationData(): Promise<ReplicationA
     publications,
     chiNhanhList,
     tonKhoAll,
+    dienThoaiAll,
     nhanVienAll,
     hoaDonAll,
     chiTietHDAll,
+    phieuChuyenAll,
+    chiTietPCAll,
+    phieuBaoHanhAll,
+    integrity,
     tongBranchCounts,
     branchSnapshots,
   }

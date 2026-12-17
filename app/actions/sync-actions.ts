@@ -21,8 +21,8 @@ export async function verifyBranchSyncAction(branch: BranchCode): Promise<{
   if (!comparison.branchOnline) {
     return {
       ok: false,
-      title: `Site ${cfg.code} (${cfg.shortName}) đang ngoại tuyến`,
-      description: `Không thể kết nối tới ${comparison.branchServer} (${comparison.branchDatabase}).`,
+      title: `Chi nhánh ${cfg.shortName} đang ngoại tuyến`,
+      description: `Không thể kết nối tới máy chủ Chi nhánh ${cfg.shortName}.`,
     }
   }
 
@@ -30,8 +30,8 @@ export async function verifyBranchSyncAction(branch: BranchCode): Promise<{
     const localRows = comparison.rows.reduce((s, r) => s + r.branchCount, 0)
     return {
       ok: true,
-      title: `Site ${cfg.code} Online • Máy chủ Tổng Offline`,
-      description: `${comparison.branchServer} đang hoạt động (${localRows} bản ghi cục bộ). Không thể đối chiếu với QLCHDT_TONG vì Tổng chưa kết nối.`,
+      title: `Chi nhánh ${cfg.shortName} hoạt động • Trụ sở chính ngoại tuyến`,
+      description: `Chi nhánh đang vận hành bình thường (${localRows} bản ghi). Chưa thể đối chiếu do Trụ sở chính tạm mất kết nối.`,
     }
   }
 
@@ -39,18 +39,17 @@ export async function verifyBranchSyncAction(branch: BranchCode): Promise<{
   if (diffs.length === 0) {
     return {
       ok: true,
-      title: `Site ${cfg.code} khớp 100% với QLCHDT_TONG`,
-      description: `Cả 11 bảng nhân bản & phân mảnh tại ${comparison.branchServer} đều khớp số dòng với máy chủ Tổng.`,
+      title: `Chi nhánh ${cfg.shortName} đã đồng bộ hoàn toàn`,
+      description:
+        "Toàn bộ dữ liệu giữa chi nhánh và Trụ sở chính đều khớp 100%.",
     }
   }
 
-  const summary = diffs
-    .map((d) => `${d.tableName} (${d.diff! > 0 ? `+${d.diff}` : d.diff})`)
-    .join(", ")
   return {
     ok: true,
-    title: `Site ${cfg.code} có ${diffs.length} bảng đang chờ đồng bộ Merge`,
-    description: `Chênh lệch: ${summary}.`,
+    title: `Chi nhánh ${cfg.shortName} có ${diffs.length} hạng mục đang chờ đồng bộ`,
+    description:
+      "Dữ liệu mới phát sinh sẽ tự động đồng bộ về hệ thống trung tâm trong ít phút.",
   }
 }
 
@@ -61,14 +60,14 @@ export async function triggerChainReconcileAction(): Promise<{
 }> {
   const codes: BranchCode[] = ["Q1", "Q7", "TD"]
   const [tongRes, ...branchHealths] = await Promise.all([
-    withTimeout(getTongPool(), 3500, "QLCHDT_TONG")
+    withTimeout(getTongPool(), 3500, "Trụ sở chính")
       .then(() => ({ online: true }))
       .catch(() => ({ online: false })),
     ...codes.map((c) => getBranchConnectionHealth(c)),
   ])
 
   const onlineSites = branchHealths
-    .map((h, i) => (h.connected ? codes[i] : null))
+    .map((h, i) => (h.connected ? BRANCH_CONFIGS[codes[i]].shortName : null))
     .filter(Boolean)
 
   revalidatePath("/phan-tan-dong-bo")
@@ -77,8 +76,8 @@ export async function triggerChainReconcileAction(): Promise<{
   if (!tongRes.online) {
     return {
       ok: onlineSites.length > 0,
-      title: `Đã kiểm tra 4 Site (${onlineSites.length}/3 chi nhánh Online • Tổng Offline)`,
-      description: `Các chi nhánh đang hoạt động: ${onlineSites.join(", ") || "Không có"}. Máy chủ Tổng (QLCHDT_TONG) hiện chưa kết nối để đối chiếu chéo.`,
+      title: `Đã kiểm tra kết nối (${onlineSites.length}/3 chi nhánh Online)`,
+      description: `Đang hoạt động: ${onlineSites.join(", ") || "Không có"}. Máy chủ Trụ sở chính hiện chưa kết nối.`,
     }
   }
 
@@ -87,22 +86,22 @@ export async function triggerChainReconcileAction(): Promise<{
   )
   const pendingBranches = comparisons
     .filter((cmp) => cmp.rows.some((r) => r.diff !== null && r.diff !== 0))
-    .map((cmp) => cmp.branch)
+    .map((cmp) => BRANCH_CONFIGS[cmp.branch].shortName)
 
   if (pendingBranches.length === 0) {
     return {
       ok: true,
-      title: "Toàn chuỗi 4 Site khớp hoàn toàn",
+      title: "Toàn hệ thống đã đồng bộ hoàn toàn",
       description:
-        "Tất cả 11 bảng trên Q1, Q7, TD đều khớp dữ liệu với Máy chủ Tổng (QLCHDT_TONG).",
+        "Dữ liệu tại Quận 1, Quận 7 và Thủ Đức đều khớp với Trụ sở chính.",
     }
   }
 
   return {
     ok: true,
-    title: `Đã đối chiếu xong • Phát hiện lệch ở: ${pendingBranches.join(", ")}`,
+    title: `Có dữ liệu đang chờ đồng bộ tại: ${pendingBranches.join(", ")}`,
     description:
-      "Xem chi tiết từng bảng ở Tab 4 bên dưới hoặc mở trang Đối chiếu của từng chi nhánh.",
+      "Kiểm tra chi tiết từng hạng mục trong bảng đối chiếu bên dưới.",
   }
 }
 
@@ -112,7 +111,7 @@ export async function triggerMergeAgentJobAction(branch?: BranchCode): Promise<{
   description: string
 }> {
   try {
-    const pool = await withTimeout(getTongPool(), 3500, "QLCHDT_TONG")
+    const pool = await withTimeout(getTongPool(), 3500, "Trụ sở chính")
     const jobRes = await pool.request().query<{ name: string }>(`
       SELECT name FROM msdb.dbo.sysjobs WHERE category_id IN (14, 15, 19)
     `)
@@ -123,9 +122,9 @@ export async function triggerMergeAgentJobAction(branch?: BranchCode): Promise<{
     if (matched.length === 0) {
       return {
         ok: false,
-        title: "Không tìm thấy Merge Agent Job trên msdb",
+        title: "Không thể kích hoạt đồng bộ thủ công",
         description:
-          "Tài khoản SQL hoặc cấu hình Pull Subscription đặt job tại các máy Subscriber (Q1, Q7, TD).",
+          "Hệ thống vẫn đang chạy đồng bộ tự động định kỳ theo cấu hình máy chủ.",
       }
     }
 
@@ -139,18 +138,15 @@ export async function triggerMergeAgentJobAction(branch?: BranchCode): Promise<{
     revalidatePath("/phan-tan-dong-bo")
     return {
       ok: true,
-      title: `Đã kích hoạt ${matched.length} SQL Agent Merge Job`,
-      description: matched.map((j) => j.name).join(", "),
+      title: `Đã gửi lệnh đồng bộ cho ${matched.length} tiến trình`,
+      description: "Dữ liệu giữa các chi nhánh đang được cập nhật.",
     }
-  } catch (err) {
-    const msg =
-      err instanceof Error
-        ? err.message
-        : "Không thể gọi sp_start_job trên QLCHDT_TONG"
+  } catch {
     return {
       ok: false,
-      title: "Chưa thể kích hoạt SQL Agent từ tài khoản web",
-      description: `${msg} — Bạn vẫn có thể theo dõi đối chiếu trực tiếp 4 site ở bên dưới.`,
+      title: "Chưa được cấp quyền kích hoạt đồng bộ thủ công",
+      description:
+        "Hệ thống vẫn tự động đồng bộ định kỳ. Bạn có thể bấm Đối chiếu toàn hệ thống để kiểm tra trạng thái mới nhất.",
     }
   }
 }

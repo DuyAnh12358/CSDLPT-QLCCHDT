@@ -1,18 +1,15 @@
 "use client"
 
+import * as React from "react"
 import { usePathname } from "next/navigation"
-import {
-  CheckCircle2Icon,
-  DatabaseIcon,
-  ShieldAlertIcon,
-  WifiOffIcon,
-} from "lucide-react"
+import { ShieldAlertIcon, WifiOffIcon } from "lucide-react"
 import {
   BRANCH_CONFIGS,
   detectBranchFromPath,
   type BranchCode,
 } from "@/lib/branch-config"
 import type { ConnectionHealth } from "@/lib/queries"
+import { useSiteHealth } from "@/components/site-health-provider"
 import { Badge } from "@/components/ui/badge"
 import {
   Tooltip,
@@ -28,9 +25,14 @@ export function DbStatusBadgeClient({
   branchHealths: Record<BranchCode, ConnectionHealth>
 }) {
   const pathname = usePathname()
+  const { setHealth } = useSiteHealth()
   const activeBranch = detectBranchFromPath(pathname)
   const branchCfg = activeBranch ? BRANCH_CONFIGS[activeBranch] : null
   const health = activeBranch ? branchHealths[activeBranch] : tongHealth
+
+  React.useEffect(() => {
+    setHealth(tongHealth, branchHealths)
+  }, [setHealth, tongHealth, branchHealths])
 
   if (!health.connected) {
     return (
@@ -42,12 +44,12 @@ export function DbStatusBadgeClient({
         >
           <WifiOffIcon className="size-3.5" />
           <span>
-            Mất kết nối{" "}
-            {branchCfg ? `${branchCfg.code} • ${health.database}` : health.database}
+            Mất kết nối {branchCfg ? branchCfg.shortName : "Trụ sở chính"}
           </span>
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">
-          Không thể kết nối tới {health.serverEndpoint}: {health.error}
+          Không thể kết nối đến máy chủ{" "}
+          {branchCfg ? `Chi nhánh ${branchCfg.shortName}` : "Trụ sở chính"}.
         </TooltipContent>
       </Tooltip>
     )
@@ -68,64 +70,26 @@ export function DbStatusBadgeClient({
                 : "size-2 rounded-full bg-emerald-500"
             }
           />
-          <DatabaseIcon
-            className={
-              branchCfg ? `size-3.5 ${branchCfg.accent.text}` : "size-3.5 text-primary"
-            }
-          />
-          <span>
-            {branchCfg ? `${branchCfg.code} • ${health.database}` : health.database}
-          </span>
+          <span>{branchCfg ? `CN ${branchCfg.shortName}` : "Trụ sở chính"}</span>
           <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-            ({health.latencyMs}ms)
+            {health.latencyMs}ms
           </span>
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs space-y-1">
-          <p className="font-medium">
-            {branchCfg
-              ? `Subscriber Chi nhánh ${branchCfg.shortName}: ${health.serverInstance}`
-              : `Publisher / Distributor: ${health.serverInstance}`}
-          </p>
-          <p className="opacity-80">
-            Endpoint: {health.serverEndpoint} • User: {health.user}
-          </p>
+        <TooltipContent className="max-w-xs">
+          Kết nối ổn định ({health.latencyMs}ms) tới{" "}
+          {branchCfg ? `Chi nhánh ${branchCfg.shortName}` : "hệ thống trung tâm"}.
         </TooltipContent>
       </Tooltip>
 
-      <Tooltip>
-        <TooltipTrigger render={<span className="inline-flex" />}>
-          {health.canWrite ? (
-            <Badge
-              variant={branchCfg ? "outline" : "secondary"}
-              className={branchCfg ? `gap-1 ${branchCfg.accent.softBadge}` : "gap-1"}
-            >
-              <CheckCircle2Icon
-                className={
-                  branchCfg
-                    ? `size-3 ${branchCfg.accent.text}`
-                    : "size-3 text-emerald-500"
-                }
-              />
-              {branchCfg ? "Toàn quyền Nghiệp vụ (CRUD)" : "Cho phép Sửa (An toàn)"}
-            </Badge>
-          ) : (
-            <Badge
-              variant="outline"
-              className="gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
-            >
-              <ShieldAlertIcon className="size-3" />
-              User {health.user}: Chỉ đọc
-            </Badge>
-          )}
-        </TooltipTrigger>
-        <TooltipContent className="max-w-xs">
-          {health.canWrite
-            ? branchCfg
-              ? `Tài khoản ${health.user} có đủ quyền SELECT/INSERT/UPDATE/DELETE trên ${health.database} cho nghiệp vụ POS, Kho, Bảo hành & Nhân sự ${branchCfg.shortName}.`
-              : `Đã bật chế độ cập nhật an toàn (UPDATE) trên ${health.database}, khóa thêm/xóa và các cột điều kiện phân mảnh.`
-            : `Tài khoản ${health.user} hiện mới có quyền SELECT.`}
-        </TooltipContent>
-      </Tooltip>
+      {!health.canWrite && (
+        <Badge
+          variant="outline"
+          className="gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
+        >
+          <ShieldAlertIcon className="size-3" />
+          Chỉ xem
+        </Badge>
+      )}
     </div>
   )
 }

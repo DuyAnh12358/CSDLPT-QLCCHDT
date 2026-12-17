@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import {
   CheckCircle2Icon,
   EyeIcon,
+  LockIcon,
   PlusIcon,
   ReceiptTextIcon,
   SearchIcon,
@@ -26,6 +27,8 @@ import {
   upsertBranchKhachHangAction,
 } from "@/app/actions/branch-actions"
 import { useNotify } from "@/components/notify-provider"
+import { useRole } from "@/components/role-provider"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   FormDialogBody,
   FormDialogFooter,
@@ -83,7 +86,11 @@ export function BranchBanHangManager({
   const cfg = BRANCH_CONFIGS[branch]
   const router = useRouter()
   const { notify } = useNotify()
+  const { can, deniedReason } = useRole()
   const [isPending, startTransition] = React.useTransition()
+
+  const canSell = can("sell")
+  const canCreateCust = can("createCustomer")
 
   const [selectedStaff, setSelectedStaff] = React.useState(staff[0]?.MaNV || "")
   const [selectedCustomer, setSelectedCustomer] = React.useState(
@@ -143,6 +150,14 @@ export function BranchBanHangManager({
   }
 
   function handleCheckout() {
+    if (!canSell) {
+      notify({
+        title: "Không có quyền lập hóa đơn",
+        description: deniedReason("sell"),
+        variant: "error",
+      })
+      return
+    }
     if (!selectedCustomer || !selectedStaff || selectedImeis.length === 0) {
       notify({
         title: "Thiếu thông tin bán hàng",
@@ -162,7 +177,7 @@ export function BranchBanHangManager({
       if (res.ok) {
         setSelectedImeis([])
         notify({
-          title: "Thanh toán & Xuất hóa đơn thành công",
+          title: "Xuất hóa đơn thành công",
           description: res.message,
           variant: "success",
         })
@@ -224,6 +239,13 @@ export function BranchBanHangManager({
         </TabsList>
 
         <TabsContent value="pos" className="space-y-4">
+          {!canSell && (
+            <Alert className="border-amber-500/40 bg-amber-500/5">
+              <LockIcon className="text-amber-600" />
+              <AlertTitle>Chế độ chỉ xem tại quầy bán hàng</AlertTitle>
+              <AlertDescription>{deniedReason("sell")}</AlertDescription>
+            </Alert>
+          )}
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Pick IMEIs */}
             <Card className="lg:col-span-7">
@@ -231,14 +253,10 @@ export function BranchBanHangManager({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <CardTitle className="text-base">
-                      1. Chọn máy (IMEI) đang có tại Kho {cfg.shortName}
+                      1. Chọn thiết bị tại Kho {cfg.shortName}
                     </CardTitle>
                     <CardDescription>
-                      Chỉ hiển thị các máy trạng thái{" "}
-                      <code className="font-mono">TRONG_KHO</code> thuộc{" "}
-                      <code className="font-mono">
-                        MaCN = &apos;{cfg.code}&apos;
-                      </code>
+                      Danh sách các máy hiện có sẵn để bán tại cửa hàng.
                     </CardDescription>
                   </div>
                   <Badge variant="secondary">
@@ -335,11 +353,8 @@ export function BranchBanHangManager({
                   2. Thông tin Hóa đơn & Thanh toán
                 </CardTitle>
                 <CardDescription>
-                  Thực thi Transaction{" "}
-                  <code className="font-mono">SERIALIZABLE</code>: tạo{" "}
-                  <code className="font-mono">{cfg.prefixes.hd}xxxxxx</code>, đổi
-                  IMEI sang <code className="font-mono">DA_BAN</code> và tự động
-                  trừ <code className="font-mono">TonKho</code>.
+                  Chọn nhân viên, khách hàng và kiểm tra thiết bị trước khi xuất
+                  hóa đơn.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -399,7 +414,12 @@ export function BranchBanHangManager({
                         type="button"
                         variant="outline"
                         size="icon"
-                        title="Thêm nhanh khách hàng mới"
+                        disabled={!canCreateCust}
+                        title={
+                          canCreateCust
+                            ? "Thêm nhanh khách hàng mới"
+                            : deniedReason("createCustomer")
+                        }
                         onClick={() => setNewCustOpen(true)}
                       >
                         <UserPlusIcon className="size-4" />
@@ -467,7 +487,7 @@ export function BranchBanHangManager({
                   <Button
                     type="button"
                     className={cn("w-full", cfg.accent.solidButton)}
-                    disabled={isPending || selectedDevices.length === 0}
+                    disabled={!canSell || isPending || selectedDevices.length === 0}
                     onClick={handleCheckout}
                   >
                     <CheckCircle2Icon className="size-4" />
@@ -490,10 +510,7 @@ export function BranchBanHangManager({
                     Danh sách Hóa đơn đã phát hành tại {cfg.shortName}
                   </CardTitle>
                   <CardDescription>
-                    Dữ liệu lưu trực tiếp trên phân mảnh{" "}
-                    <code className="font-mono">
-                      {cfg.databaseLabel}.dbo.HoaDon
-                    </code>
+                    Tra cứu toàn bộ hóa đơn bán hàng đã xuất tại chi nhánh.
                   </CardDescription>
                 </div>
                 <div className="relative w-full sm:w-72">
@@ -573,12 +590,9 @@ export function BranchBanHangManager({
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
           <form onSubmit={handleCreateCustomer}>
             <FormDialogHeader>
-              <DialogTitle>
-                Thêm nhanh Khách hàng tại {cfg.shortName}
-              </DialogTitle>
+              <DialogTitle>Thêm nhanh Khách hàng mới</DialogTitle>
               <DialogDescription>
-                Sinh mã <code className="font-mono">{cfg.prefixes.kh}xxxx</code>{" "}
-                và nhân bản lên toàn chuỗi khi đồng bộ.
+                Nhập thông tin khách hàng để áp dụng ngay cho hóa đơn hiện tại.
               </DialogDescription>
             </FormDialogHeader>
             <FormDialogBody>

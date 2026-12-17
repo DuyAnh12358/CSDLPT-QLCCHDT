@@ -6,16 +6,13 @@ import {
   PencilIcon,
   PhoneIcon,
   MapPinIcon,
-  SplitIcon,
   SearchIcon,
-  CopyCheckIcon,
-  LockIcon,
-  EyeIcon,
 } from "lucide-react"
 import type { ChiNhanh, NhanVien } from "@/lib/types"
 import { formatVND } from "@/lib/format"
 import { updateChiNhanhAction } from "@/app/actions/tong-actions"
 import { useNotify } from "@/components/notify-provider"
+import { useRole } from "@/components/role-provider"
 import {
   FormDialogBody,
   FormDialogFooter,
@@ -64,6 +61,8 @@ export function ChiNhanhManager({
   nhanVienList: NhanVien[]
 }) {
   const { notify } = useNotify()
+  const { can, deniedReason } = useRole()
+  const canManage = can("tongManageCatalog")
   const [branchFilter, setBranchFilter] = React.useState("ALL")
   const [searchNV, setSearchNV] = React.useState("")
   const [isPending, startTransition] = React.useTransition()
@@ -112,14 +111,6 @@ export function ChiNhanhManager({
         <h2 className="text-lg font-semibold">
           Quản lý Chi nhánh & Danh sách Nhân sự
         </h2>
-        <Badge variant="secondary" className="gap-1">
-          <CopyCheckIcon className="size-3" />
-          ChiNhanh: Nhân bản 3 Site
-        </Badge>
-        <Badge variant="outline" className="gap-1">
-          <LockIcon className="size-3" />
-          Chỉ sửa thông tin Chi nhánh (Khóa MaCN)
-        </Badge>
       </div>
 
       {/* 3 Branch Cards */}
@@ -137,6 +128,12 @@ export function ChiNhanhManager({
                 <Button
                   variant="outline"
                   size="xs"
+                  disabled={!canManage}
+                  title={
+                    canManage
+                      ? "Sửa thông tin chi nhánh"
+                      : deniedReason("tongManageCatalog")
+                  }
                   onClick={() => openEditChiNhanh(cn)}
                 >
                   <PencilIcon className="size-3" />
@@ -183,20 +180,11 @@ export function ChiNhanhManager({
             <div>
               <CardTitle className="flex flex-wrap items-center gap-2">
                 <Building2Icon className="size-4 text-primary" />
-                Danh sách Nhân viên (NhanVien)
-                <Badge variant="outline" className="gap-1">
-                  <SplitIcon className="size-3" />
-                  Phân mảnh ngang theo MaCN
-                </Badge>
-                <Badge variant="secondary" className="gap-1">
-                  <EyeIcon className="size-3" />
-                  Chỉ xem
-                </Badge>
+                Danh sách Nhân viên toàn chuỗi
               </CardTitle>
-              <CardDescription className="mt-1 font-mono text-xs">
-                {branchFilter === "ALL"
-                  ? "SELECT * FROM dbo.NhanVien"
-                  : `SELECT * FROM dbo.NhanVien WHERE MaCN = '${branchFilter}'`}
+              <CardDescription className="mt-1 text-xs">
+                Quản lý nhân sự chi tiết được thực hiện tại trang của từng chi
+                nhánh.
               </CardDescription>
             </div>
 
@@ -219,11 +207,11 @@ export function ChiNhanhManager({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">
-                    Tất cả 3 Site ({nhanVienList.length})
+                    Tất cả chi nhánh ({nhanVienList.length})
                   </SelectItem>
                   {chiNhanhList.map((c) => (
                     <SelectItem key={c.MaCN} value={c.MaCN}>
-                      Site {c.MaCN} — {c.TenCN}
+                      {c.MaCN} — {c.TenCN}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -238,7 +226,7 @@ export function ChiNhanhManager({
                 <TableHead>Mã NV</TableHead>
                 <TableHead>Họ và tên</TableHead>
                 <TableHead>Chức vụ</TableHead>
-                <TableHead>Chi nhánh (MaCN)</TableHead>
+                <TableHead>Chi nhánh</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -303,17 +291,18 @@ export function ChiNhanhManager({
                 Cập nhật thông tin — Chi nhánh {cnForm.MaCN}
               </DialogTitle>
               <DialogDescription>
-                Chỉ cập nhật tên hiển thị, địa chỉ và số điện thoại; khóa phân mảnh MaCN được cố định.
+                Cập nhật tên hiển thị, địa chỉ và số điện thoại liên hệ của chi
+                nhánh.
               </DialogDescription>
             </FormDialogHeader>
 
             <FormDialogBody>
               <FormSection
                 variant="muted"
-                title="Định danh & Chỉ số hiện tại (Cố định)"
+                title="Thông tin tổng quan"
                 badge={
                   <Badge variant="outline" className="font-mono">
-                    MaCN: {cnForm.MaCN}
+                    {cnForm.MaCN}
                   </Badge>
                 }
               >
@@ -339,11 +328,7 @@ export function ChiNhanhManager({
                 </div>
               </FormSection>
 
-              <FormSection
-                variant="accent"
-                title="Thông tin hành chính được phép sửa"
-                badge={<Badge variant="secondary">Nhân bản 3 Site</Badge>}
-              >
+              <FormSection variant="accent" title="Thông tin liên hệ">
                 <FormField label="Tên chi nhánh *">
                   <Input
                     className="h-9"

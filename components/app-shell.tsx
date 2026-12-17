@@ -23,6 +23,8 @@ import {
   WrenchIcon,
   ArrowLeftRightIcon,
   CheckCircle2Icon,
+  ShieldIcon,
+  WifiOffIcon,
 } from "lucide-react"
 import {
   BRANCH_CONFIGS,
@@ -49,6 +51,9 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { useNotify } from "@/components/notify-provider"
+import { ROLE_CONFIGS, useRole } from "@/components/role-provider"
+import { useSiteHealth } from "@/components/site-health-provider"
+import type { AppRoleId } from "@/lib/types"
 
 interface NavItem {
   href: string
@@ -64,7 +69,7 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    title: "Tổng quan & Báo cáo",
+    title: "Tổng quan",
     items: [
       {
         href: "/",
@@ -74,11 +79,11 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: "Dữ liệu dùng chung (Nhân bản)",
+    title: "Danh mục & Khách hàng",
     items: [
       {
         href: "/san-pham",
-        label: "Sản phẩm & Chính sách BH",
+        label: "Sản phẩm & Bảo hành",
         icon: SmartphoneIcon,
       },
       {
@@ -88,17 +93,17 @@ const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/khach-hang",
-        label: "Khách hàng toàn chuỗi",
+        label: "Khách hàng",
         icon: UsersIcon,
       },
     ],
   },
   {
-    title: "Dữ liệu 3 Site con (Phân mảnh)",
+    title: "Kho & Giao dịch",
     items: [
       {
         href: "/ton-kho-imei",
-        label: "Tồn kho, IMEI & Chuyển kho",
+        label: "Tồn kho, IMEI & Điều chuyển",
         icon: PackageCheckIcon,
       },
       {
@@ -109,13 +114,12 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: "Cấu hình CSDL Phân tán",
+    title: "Hệ thống",
     items: [
       {
         href: "/phan-tan-dong-bo",
-        label: "Phân mảnh, Nhân bản & Đồng bộ",
+        label: "Trạng thái & Đồng bộ",
         icon: NetworkIcon,
-        badge: "4 Sites",
       },
     ],
   },
@@ -126,17 +130,17 @@ function getBranchNavGroups(branch: BranchCode): NavGroup[] {
   const base = cfg.basePath
   return [
     {
-      title: `Tổng quan Chi nhánh ${cfg.shortName}`,
+      title: `Chi nhánh ${cfg.shortName}`,
       items: [
         {
           href: base,
-          label: `Tổng quan Site ${cfg.code}`,
+          label: "Tổng quan chi nhánh",
           icon: LayoutDashboardIcon,
         },
       ],
     },
     {
-      title: `Nghiệp vụ tại quầy (Site ${cfg.code})`,
+      title: "Nghiệp vụ cửa hàng",
       items: [
         {
           href: `${base}/ban-hang`,
@@ -145,27 +149,27 @@ function getBranchNavGroups(branch: BranchCode): NavGroup[] {
         },
         {
           href: `${base}/kho-imei`,
-          label: "Kho, IMEI & Chuyển kho",
+          label: "Kho, IMEI & Điều chuyển",
           icon: PackageCheckIcon,
         },
         {
           href: `${base}/bao-hanh`,
-          label: "Bảo hành & Tra cứu chéo",
+          label: "Bảo hành & Tra cứu",
           icon: WrenchIcon,
         },
         {
           href: `${base}/khach-hang-nhan-su`,
-          label: `Khách hàng & Nhân sự ${cfg.code}`,
+          label: "Khách hàng & Nhân sự",
           icon: UsersIcon,
         },
       ],
     },
     {
-      title: "Giám sát Phân tán",
+      title: "Hệ thống",
       items: [
         {
           href: `${base}/dong-bo`,
-          label: `Đối chiếu & Đồng bộ ${cfg.code}`,
+          label: "Đồng bộ dữ liệu",
           icon: ArrowLeftRightIcon,
         },
       ],
@@ -176,20 +180,20 @@ function getBranchNavGroups(branch: BranchCode): NavGroup[] {
 const CHILD_SITES = [
   {
     code: "Q1" as const,
-    name: "Store A — Quận 1",
-    subscriber: "DESKTOP-5OTNM97\\N_DEV (QLCHDT)",
+    name: "Chi nhánh Quận 1",
+    subtitle: "Cửa hàng Quận 1",
     href: "/q1",
   },
   {
     code: "Q7" as const,
-    name: "Store B — Quận 7",
-    subscriber: "DESKTOP-ART0RQC (QLCHDT)",
+    name: "Chi nhánh Quận 7",
+    subtitle: "Cửa hàng Quận 7",
     href: "/q7",
   },
   {
     code: "TD" as const,
-    name: "Store C — Thủ Đức",
-    subscriber: "DAILOI (QLCHDT)",
+    name: "Chi nhánh Thủ Đức",
+    subtitle: "Cửa hàng Thủ Đức",
     href: "/td",
   },
 ]
@@ -197,13 +201,14 @@ const CHILD_SITES = [
 function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const router = useRouter()
+  const { health: liveHealth } = useSiteHealth()
   const activeBranch = detectBranchFromPath(pathname)
   const branchCfg = activeBranch ? BRANCH_CONFIGS[activeBranch] : null
   const groups = activeBranch ? getBranchNavGroups(activeBranch) : NAV_GROUPS
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      {/* Brand + Site Selector */}
+      {/* Brand + Branch Selector */}
       <div className="border-b border-sidebar-border p-3">
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -231,20 +236,20 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="truncate text-sm font-semibold">
-                  {branchCfg ? branchCfg.sidebarTitle : "CellphoneX • Máy Chủ Tổng"}
+                  {branchCfg
+                    ? `CellphoneX • ${branchCfg.shortName}`
+                    : "CellphoneX"}
                 </span>
               </div>
-              <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {branchCfg
-                  ? `Subscriber: ${branchCfg.subscriberServer}`
-                  : "Publisher: QLCHDT_TONG"}
+              <p className="truncate text-[11px] text-muted-foreground">
+                {branchCfg ? `Chi nhánh ${branchCfg.code}` : "Trụ sở chính"}
               </p>
             </div>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-76" align="start">
+          <DropdownMenuContent className="w-72" align="start">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Máy chủ trung tâm</DropdownMenuLabel>
+              <DropdownMenuLabel>Quản trị trung tâm</DropdownMenuLabel>
               <DropdownMenuItem
                 className="gap-2 py-2"
                 onClick={() => {
@@ -254,13 +259,28 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
               >
                 <ServerIcon className="size-4 text-primary" />
                 <div className="flex-1">
-                  <p className="text-xs font-medium">Máy Chủ Tổng (QLCHDT_TONG)</p>
+                  <p className="text-xs font-medium">Trụ sở chính</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Publisher & Distributor • Quản lý 3 site
+                    Báo cáo tổng hợp & quản trị danh mục
                   </p>
                 </div>
                 {!activeBranch ? (
-                  <Badge variant="default">Active</Badge>
+                  <Badge variant="default">Đang mở</Badge>
+                ) : liveHealth.loaded ? (
+                  liveHealth.tong?.connected ? (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-emerald-500/40 text-[10px] text-emerald-700 dark:text-emerald-400"
+                    >
+                      <CheckCircle2Icon className="size-2.5" />
+                      Online
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive" className="gap-1 text-[10px]">
+                      <WifiOffIcon className="size-2.5" />
+                      Offline
+                    </Badge>
+                  )
                 ) : (
                   <Badge variant="outline" className="text-[10px]">
                     Chuyển
@@ -270,10 +290,11 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuLabel>3 Chi nhánh con (Subscribers)</DropdownMenuLabel>
+              <DropdownMenuLabel>Chi nhánh cửa hàng</DropdownMenuLabel>
               {CHILD_SITES.map((site) => {
                 const isCurrent = activeBranch === site.code
                 const siteTheme = BRANCH_CONFIGS[site.code].accent
+                const siteHealth = liveHealth.branches[site.code]
 
                 return (
                   <DropdownMenuItem
@@ -287,19 +308,28 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
                     <StoreIcon className={cn("size-4", siteTheme.text)} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium">{site.name}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">
-                        {site.subscriber}
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {site.subtitle}
                       </p>
                     </div>
                     {isCurrent ? (
-                      <Badge className={siteTheme.solidBadge}>Active</Badge>
-                    ) : (
+                      <Badge className={siteTheme.solidBadge}>Đang mở</Badge>
+                    ) : !liveHealth.loaded || !siteHealth ? (
+                      <Badge variant="outline" className="text-[10px]">
+                        ...
+                      </Badge>
+                    ) : siteHealth.connected ? (
                       <Badge
                         variant="outline"
                         className={cn("gap-1 text-[10px]", siteTheme.softBadge)}
                       >
                         <CheckCircle2Icon className="size-2.5" />
                         Online
+                      </Badge>
+                    ) : (
+                      <Badge variant="destructive" className="gap-1 text-[10px]">
+                        <WifiOffIcon className="size-2.5" />
+                        Offline
                       </Badge>
                     )}
                   </DropdownMenuItem>
@@ -364,7 +394,7 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      {/* Footer note + quick switcher */}
+      {/* Quick branch switcher */}
       <div className="space-y-2 border-t border-sidebar-border p-3">
         <div className="grid grid-cols-4 gap-1">
           <Button
@@ -374,7 +404,7 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             render={<Link href="/" onClick={onNavigate} />}
             nativeButton={false}
           >
-            Tổng
+            Trụ sở
           </Button>
           <Button
             variant={activeBranch === "Q1" ? "default" : "outline"}
@@ -422,18 +452,18 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
 
         <div className="rounded-xl border bg-muted/40 p-2.5 text-xs">
           <div className="flex items-center justify-between font-medium">
-            <span>Đề tài 5 • CSDL Phân Tán</span>
+            <span>CellphoneX Internal</span>
             <Badge
               variant={branchCfg ? "outline" : "secondary"}
               className={branchCfg ? branchCfg.accent.softBadge : ""}
             >
-              {branchCfg ? `Site ${branchCfg.code}` : "3 Sites"}
+              {branchCfg ? branchCfg.code : "HQ"}
             </Badge>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             {branchCfg
-              ? `Đang thao tác trực tiếp tại Subscriber ${branchCfg.shortName} (${branchCfg.subscriberServer}).`
-              : "Quản lý dữ liệu gốc chuỗi cửa hàng (Q1 • Q7 • TD) tại Máy chủ tổng."}
+              ? `Đang làm việc tại Chi nhánh ${branchCfg.shortName}.`
+              : "Hệ thống quản trị vận hành chuỗi cửa hàng CellphoneX."}
           </p>
         </div>
       </div>
@@ -454,6 +484,7 @@ export function AppShell({
   const pathname = usePathname()
   const { resolvedTheme, setTheme } = useTheme()
   const { notify } = useNotify()
+  const { role, meta: roleMeta, setRole } = useRole()
 
   const activeBranch = detectBranchFromPath(pathname)
   const branchCfg = activeBranch ? BRANCH_CONFIGS[activeBranch] : null
@@ -492,7 +523,11 @@ export function AppShell({
                 <MenuIcon className="size-4" />
                 <span className="sr-only">Mở menu</span>
               </SheetTrigger>
-              <SheetContent side="left" className="w-72 p-0" showCloseButton={false}>
+              <SheetContent
+                side="left"
+                className="w-72 p-0"
+                showCloseButton={false}
+              >
                 <SheetHeader className="sr-only">
                   <SheetTitle>Menu điều hướng CellphoneX</SheetTitle>
                 </SheetHeader>
@@ -508,7 +543,7 @@ export function AppShell({
                     branchCfg ? branchCfg.accent.text : "text-muted-foreground"
                   )}
                 >
-                  {branchCfg ? branchCfg.breadcrumb : "Máy chủ tổng /"}
+                  {branchCfg ? branchCfg.breadcrumb : "Trụ sở chính /"}
                 </span>
                 <h1 className="truncate text-sm font-semibold">
                   {activeItem.label}
@@ -518,11 +553,70 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Role Switcher */}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                    title="Chuyển vai trò làm việc"
+                  />
+                }
+              >
+                <ShieldIcon className="size-3.5 text-primary" />
+                <span className="hidden md:inline">{roleMeta.shortLabel}</span>
+                <ChevronDownIcon className="size-3 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-72" align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Vai trò làm việc</DropdownMenuLabel>
+                  {(Object.keys(ROLE_CONFIGS) as AppRoleId[]).map((id) => {
+                    const cfg = ROLE_CONFIGS[id]
+                    const isCurrent = role === id
+                    return (
+                      <DropdownMenuItem
+                        key={id}
+                        className="flex-col items-start gap-0.5 py-2"
+                        onClick={() => {
+                          setRole(id)
+                          notify({
+                            title: `Đã chuyển vai trò: ${cfg.label}`,
+                            description: cfg.description,
+                            variant: "info",
+                          })
+                        }}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">
+                            {cfg.label}
+                          </span>
+                          {isCurrent ? (
+                            <Badge variant="default" className="text-[10px]">
+                              Đang dùng
+                            </Badge>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">
+                              {cfg.scope}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] leading-snug text-muted-foreground">
+                          {cfg.description}
+                        </span>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {statusSlot}
             <Button
               variant="outline"
               size="icon-sm"
-              title="Làm mới dữ liệu từ SQL Server"
+              title="Làm mới dữ liệu"
               disabled={isRefreshing}
               onClick={() => {
                 startTransition(() => {
@@ -531,8 +625,8 @@ export function AppShell({
                 notify({
                   title: "Đã làm mới dữ liệu",
                   description: branchCfg
-                    ? `Đã tải lại dữ liệu mới nhất từ ${branchCfg.databaseLabel} (${branchCfg.shortName}).`
-                    : "Đã tải lại dữ liệu mới nhất từ QLCHDT_TONG.",
+                    ? `Đã cập nhật dữ liệu mới nhất tại Chi nhánh ${branchCfg.shortName}.`
+                    : "Đã cập nhật dữ liệu mới nhất toàn hệ thống.",
                   variant: "success",
                 })
               }}

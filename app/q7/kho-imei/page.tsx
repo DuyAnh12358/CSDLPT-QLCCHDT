@@ -17,6 +17,7 @@ export default async function Q7KhoImeiPage() {
       branches={data.branches}
       tongOnline={data.tongOnline}
       tonKhoKhacCN={data.tonKhoKhacCN}
+      chainStock={data.chainStock}
     />
   )
 }

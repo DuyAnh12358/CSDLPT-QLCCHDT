@@ -55,7 +55,7 @@ function parseAdoConnectionString(raw: string): {
     port,
     database,
     connectionTimeout: timeoutSec * 1000,
-    requestTimeout: 20000,
+    requestTimeout: 45000,
     pool: {
       max: 10,
       min: 0,
@@ -180,14 +180,33 @@ export async function getTdPool(): Promise<sql.ConnectionPool> {
   return getBranchPool("TD")
 }
 
+export function getSqlErrorNumber(err: unknown): number | undefined {
+  const anyErr = err as {
+    number?: number
+    originalError?: { info?: { number?: number } }
+  }
+  return anyErr?.number ?? anyErr?.originalError?.info?.number
+}
+
+export function isSpUnavailableError(err: unknown): boolean {
+  const num = getSqlErrorNumber(err)
+  if (num === 229 || num === 230 || num === 2812) return true
+  const msg = err instanceof Error ? err.message : String(err ?? "")
+  return (
+    /EXECUTE permission was denied/i.test(msg) ||
+    /Could not find stored procedure/i.test(msg)
+  )
+}
+
 export function formatSqlError(
   err: unknown,
-  site: "TONG" | BranchCode = "TONG"
+  _site: "TONG" | BranchCode = "TONG"
 ): {
   message: string
   code?: number
   isPermissionError: boolean
 } {
+  void _site
   const anyErr = err as {
     number?: number
     message?: string
@@ -197,15 +216,32 @@ export function formatSqlError(
   const rawMsg =
     anyErr?.originalError?.info?.message ||
     anyErr?.message ||
-    "Lỗi thực thi truy vấn SQL Server"
-
-  const dbInfo = site === "TONG" ? getTongDbInfo() : getBranchDbInfo(site)
+    "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại."
 
   if (sqlNumber === 229 || sqlNumber === 230) {
     return {
       code: sqlNumber,
       isPermissionError: true,
-      message: `Tài khoản SQL hiện tại (${dbInfo.user}) chưa được cấp quyền ghi (INSERT/UPDATE/DELETE) trên CSDL ${dbInfo.database}. Hãy chạy lệnh trên SQL Server: USE ${dbInfo.database}; ALTER ROLE db_datawriter ADD MEMBER [${dbInfo.user}];`,
+      message: `Tài khoản hệ thống chưa được cấp quyền thực hiện thao tác này. Vui lòng liên hệ quản trị viên.`,
+    }
+  }
+
+  if (sqlNumber === 20063 || sqlNumber === 3609) {
+    return {
+      code: sqlNumber,
+      isPermissionError: false,
+      message: `Danh mục sản phẩm và chi nhánh chỉ được phép cập nhật tại Trụ sở chính.`,
+    }
+  }
+
+  if (
+    sqlNumber &&
+    [50012, 50013, 50015, 50124, 50211, 50214, 50217, 50224].includes(sqlNumber)
+  ) {
+    return {
+      code: sqlNumber,
+      isPermissionError: false,
+      message: rawMsg,
     }
   }
 
@@ -213,7 +249,7 @@ export function formatSqlError(
     return {
       code: sqlNumber,
       isPermissionError: false,
-      message: `Dữ liệu bị trùng khóa chính hoặc mã định danh đã tồn tại trong hệ thống (${rawMsg}).`,
+      message: `Mã định danh hoặc dữ liệu này đã tồn tại trong hệ thống.`,
     }
   }
 
@@ -221,7 +257,7 @@ export function formatSqlError(
     return {
       code: sqlNumber,
       isPermissionError: false,
-      message: `Vi phạm ràng buộc bảng liên kết: Hãy cập nhật mã khóa chính từ bảng liên kết trước khi sửa! (${rawMsg})`,
+      message: `Không thể thực hiện do dữ liệu đang được liên kết với chứng từ khác.`,
     }
   }
 

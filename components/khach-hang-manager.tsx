@@ -1,16 +1,25 @@
 "use client"
 
 import * as React from "react"
-import {
-  SearchIcon,
-  CopyCheckIcon,
-  EyeIcon,
-} from "lucide-react"
-import type { ChiNhanh, KhachHang } from "@/lib/types"
+import { HistoryIcon, SearchIcon } from "lucide-react"
+import type { ChiNhanh, KhachHang, LichSuMuaHangResult } from "@/lib/types"
 import { formatDateTime, formatVND } from "@/lib/format"
+import { queryTongCustomerHistoryAction } from "@/app/actions/distributed-query-actions"
+import {
+  FormDialogBody,
+  FormDialogFooter,
+  FormDialogHeader,
+} from "@/components/form-section"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Table,
   TableBody,
@@ -36,6 +45,13 @@ export function KhachHangManager({
 }) {
   const [search, setSearch] = React.useState("")
   const [cnFilter, setCnFilter] = React.useState("ALL")
+  const [historyOpen, setHistoryOpen] = React.useState(false)
+  const [historyTarget, setHistoryTarget] = React.useState<KhachHang | null>(
+    null
+  )
+  const [historyData, setHistoryData] =
+    React.useState<LichSuMuaHangResult | null>(null)
+  const [isPending, startTransition] = React.useTransition()
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -51,20 +67,20 @@ export function KhachHangManager({
     })
   }, [khachHangList, search, cnFilter])
 
+  function handleViewHistory(kh: KhachHang) {
+    setHistoryTarget(kh)
+    setHistoryData(null)
+    setHistoryOpen(true)
+    startTransition(async () => {
+      const res = await queryTongCustomerHistoryAction(kh.MaKH)
+      setHistoryData(res)
+    })
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">
-          Khách hàng Toàn chuỗi (KhachHang)
-        </h2>
-        <Badge variant="secondary" className="gap-1">
-          <CopyCheckIcon className="size-3" />
-          Nhân bản giữa các Site
-        </Badge>
-        <Badge variant="outline" className="gap-1">
-          <EyeIcon className="size-3" />
-          Chỉ xem trên Máy chủ tổng
-        </Badge>
+        <h2 className="text-lg font-semibold">Danh bạ Khách hàng Toàn chuỗi</h2>
       </div>
 
       <Card>
@@ -108,10 +124,11 @@ export function KhachHangManager({
                 <TableHead>Họ và tên</TableHead>
                 <TableHead>Số điện thoại</TableHead>
                 <TableHead>Địa chỉ</TableHead>
-                <TableHead>Site tạo</TableHead>
+                <TableHead>Chi nhánh đăng ký</TableHead>
                 <TableHead>Ngày tạo</TableHead>
                 <TableHead className="text-center">Đơn mua</TableHead>
                 <TableHead className="text-right">Tổng chi tiêu</TableHead>
+                <TableHead className="text-right">Lịch sử</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -139,12 +156,125 @@ export function KhachHangManager({
                   <TableCell className="text-right font-mono font-medium text-primary">
                     {formatVND(kh.TongChiTieu)}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => handleViewHistory(kh)}
+                    >
+                      <HistoryIcon className="size-3.5" />
+                      Chi tiết
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          <FormDialogHeader>
+            <DialogTitle>
+              Lịch sử mua hàng — {historyTarget?.HoTen} (
+              <span className="font-mono">{historyTarget?.MaKH}</span>)
+            </DialogTitle>
+            <DialogDescription>
+              Tổng hợp toàn bộ thiết bị khách đã mua tại các chi nhánh trên hệ
+              thống.
+            </DialogDescription>
+          </FormDialogHeader>
+          <FormDialogBody>
+            {isPending && !historyData ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Đang tải lịch sử mua hàng...
+              </p>
+            ) : !historyData?.items.length ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Khách hàng này chưa phát sinh hóa đơn mua hàng nào.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {historyData.summary && (
+                  <div className="grid grid-cols-3 gap-3 rounded-xl border bg-muted/30 p-3 text-center">
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Số máy đã mua
+                      </p>
+                      <p className="font-mono text-lg font-bold">
+                        {historyData.summary.SoMayDaMua}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Số chi nhánh
+                      </p>
+                      <p className="font-mono text-lg font-bold">
+                        {historyData.summary.SoCuaHangDaMua}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Tổng chi tiêu
+                      </p>
+                      <p className="font-mono text-lg font-bold text-primary">
+                        {formatVND(historyData.summary.TongTien)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>CN Bán</TableHead>
+                        <TableHead>Mã HĐ / Ngày lập</TableHead>
+                        <TableHead>Thiết bị & IMEI</TableHead>
+                        <TableHead className="text-right">Đơn giá</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {historyData.items.map((item, idx) => (
+                        <TableRow key={`${item.MaHD}-${item.IMEI ?? idx}`}>
+                          <TableCell>
+                            <Badge variant="outline" className="font-mono">
+                              {item.CuaHangBan}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <p className="font-mono text-xs font-semibold">
+                              {item.MaHD}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {formatDateTime(item.NgayLap)}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <p className="text-sm font-medium">{item.TenSP}</p>
+                            <p className="font-mono text-xs text-muted-foreground">
+                              {item.IMEI}
+                            </p>
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-semibold text-primary">
+                            {formatVND(item.DonGia)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+          </FormDialogBody>
+          <FormDialogFooter>
+            <Button variant="outline" onClick={() => setHistoryOpen(false)}>
+              Đóng
+            </Button>
+          </FormDialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

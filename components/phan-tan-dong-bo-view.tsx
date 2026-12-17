@@ -4,28 +4,30 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
-  SplitIcon,
-  CopyCheckIcon,
-  FolderGit2Icon,
+  AlertTriangleIcon,
+  ArrowLeftRightIcon,
+  ArrowUpRightIcon,
+  Building2Icon,
+  CheckCircle2Icon,
+  Link2Icon,
+  PlayIcon,
   RefreshCwIcon,
   ServerIcon,
-  PlayIcon,
-  AlertTriangleIcon,
-  CheckCircle2Icon,
+  ShieldCheckIcon,
   StoreIcon,
   WifiOffIcon,
-  ArrowUpRightIcon,
-  ArrowLeftRightIcon,
 } from "lucide-react"
 import { BRANCH_CONFIGS, type BranchCode } from "@/lib/branch-config"
 import type { ReplicationAndFragmentationPayload } from "@/lib/queries"
+import type { LinkedServerStatus } from "@/lib/types"
 import { formatDateTime, formatVND } from "@/lib/format"
-import { cn, cn as classNames } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import {
   triggerChainReconcileAction,
   triggerMergeAgentJobAction,
   verifyBranchSyncAction,
 } from "@/app/actions/sync-actions"
+import { testBranchLinkedServersAction } from "@/app/actions/distributed-query-actions"
 import { useNotify } from "@/components/notify-provider"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -55,125 +57,87 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-const REPLICATION_MATRIX = [
-  {
-    table: "ChiNhanh",
-    master: "Toàn bộ",
-    sites: "Toàn bộ (Q1, Q7, TD)",
-    method: "Nhân bản toàn bộ",
-    note: "Danh sách 3 chi nhánh cửa hàng dùng chung toàn chuỗi",
-  },
-  {
-    table: "SanPham",
-    master: "Toàn bộ",
-    sites: "Toàn bộ (Q1, Q7, TD)",
-    method: "Nhân bản toàn bộ",
-    note: "Danh mục điện thoại, hãng SX, giá bán niêm yết & thời hạn bảo hành",
-  },
-  {
-    table: "KhachHang",
-    master: "Toàn bộ",
-    sites: "Toàn bộ (Q1, Q7, TD)",
-    method: "Nhân bản toàn bộ",
-    note: "Hỗ trợ khách mua hàng và bảo hành tại bất kỳ chi nhánh nào",
-  },
-  {
-    table: "TonKho",
-    master: "Toàn bộ",
-    sites: "Theo chi nhánh ([MaCN] = '...')",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Mỗi cửa hàng nhận và cập nhật số lượng tồn kho của riêng mình",
-  },
-  {
-    table: "DienThoai (IMEI)",
-    master: "Toàn bộ",
-    sites: "Theo chi nhánh ([MaCN] = '...')",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Quản lý từng thiết bị vật lý (IMEI 15 số) đang đặt tại site đó",
-  },
-  {
-    table: "NhanVien",
-    master: "Toàn bộ",
-    sites: "Theo chi nhánh ([MaCN] = '...')",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Nhân sự thuộc biên chế chi nhánh nào phân bổ về chi nhánh đó",
-  },
-  {
-    table: "HoaDon",
-    master: "Toàn bộ",
-    sites: "Theo chi nhánh ([MaCN] = '...')",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Hóa đơn bán hàng phát sinh tại cửa hàng nào lưu tại cửa hàng đó",
-  },
-  {
-    table: "ChiTietHoaDon",
-    master: "Toàn bộ",
-    sites: "Theo hóa đơn ([HoaDon].[MaHD])",
-    method: "Phân mảnh ngang dẫn xuất",
-    note: "Join Filter: [HoaDon].[MaHD] = [ChiTietHoaDon].[MaHD]",
-  },
-  {
-    table: "PhieuChuyen",
-    master: "Toàn bộ",
-    sites: "Theo chi nhánh xuất ([MaCN_Di])",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Phiếu xuất điều chuyển máy giữa các cửa hàng trong chuỗi",
-  },
-  {
-    table: "ChiTietPhieuChuyen",
-    master: "Toàn bộ",
-    sites: "Theo phiếu chuyển ([PhieuChuyen].[MaPC])",
-    method: "Phân mảnh ngang dẫn xuất",
-    note: "Join Filter: [PhieuChuyen].[MaPC] = [ChiTietPhieuChuyen].[MaPC]",
-  },
-  {
-    table: "PhieuBaoHanh",
-    master: "Toàn bộ",
-    sites: "Theo nơi tiếp nhận ([MaCN_TiepNhan])",
-    method: "Phân mảnh ngang nguyên thủy",
-    note: "Tiếp nhận bảo hành tại bất kỳ chi nhánh nào trong hệ thống",
-  },
-]
-
-const SYNC_TABLE_META: Array<{
+const SYNC_MODULES: Array<{
   name: string
-  mode: "Nhân bản toàn phần" | "Phân mảnh ngang" | "Dẫn xuất (JOIN)"
+  label: string
+  scope: "Dùng chung" | "Theo chi nhánh"
 }> = [
-  { name: "ChiNhanh", mode: "Nhân bản toàn phần" },
-  { name: "SanPham", mode: "Nhân bản toàn phần" },
-  { name: "KhachHang", mode: "Nhân bản toàn phần" },
-  { name: "NhanVien", mode: "Phân mảnh ngang" },
-  { name: "TonKho", mode: "Phân mảnh ngang" },
-  { name: "DienThoai", mode: "Phân mảnh ngang" },
-  { name: "HoaDon", mode: "Phân mảnh ngang" },
-  { name: "ChiTietHoaDon", mode: "Dẫn xuất (JOIN)" },
-  { name: "PhieuBaoHanh", mode: "Phân mảnh ngang" },
-  { name: "PhieuChuyen", mode: "Phân mảnh ngang" },
-  { name: "ChiTietPhieuChuyen", mode: "Dẫn xuất (JOIN)" },
+  { name: "ChiNhanh", label: "Danh mục chi nhánh", scope: "Dùng chung" },
+  { name: "SanPham", label: "Danh mục sản phẩm", scope: "Dùng chung" },
+  { name: "KhachHang", label: "Hồ sơ khách hàng", scope: "Dùng chung" },
+  { name: "NhanVien", label: "Nhân sự", scope: "Theo chi nhánh" },
+  { name: "TonKho", label: "Tồn kho", scope: "Theo chi nhánh" },
+  { name: "DienThoai", label: "Thiết bị IMEI", scope: "Theo chi nhánh" },
+  { name: "HoaDon", label: "Hóa đơn bán hàng", scope: "Theo chi nhánh" },
+  {
+    name: "ChiTietHoaDon",
+    label: "Chi tiết hóa đơn",
+    scope: "Theo chi nhánh",
+  },
+  { name: "PhieuBaoHanh", label: "Phiếu bảo hành", scope: "Theo chi nhánh" },
+  { name: "PhieuChuyen", label: "Phiếu điều chuyển", scope: "Theo chi nhánh" },
+  {
+    name: "ChiTietPhieuChuyen",
+    label: "Chi tiết điều chuyển",
+    scope: "Theo chi nhánh",
+  },
 ]
 
 export function PhanTanDongBoView({
   checkedAt,
   tongOnline,
-  tongServer,
-  tongDatabase,
-  tongError,
-  publications,
   chiNhanhList,
   tonKhoAll,
+  dienThoaiAll,
   nhanVienAll,
   hoaDonAll,
   chiTietHDAll,
+  phieuChuyenAll,
+  chiTietPCAll,
+  phieuBaoHanhAll,
+  integrity,
   tongBranchCounts,
   branchSnapshots,
 }: ReplicationAndFragmentationPayload) {
   const router = useRouter()
   const { notify } = useNotify()
-  const [fragTable, setFragTable] = React.useState("TonKho")
+  const [selectedTable, setSelectedTable] = React.useState("TonKho")
   const [busyKey, setBusyKey] = React.useState<string | null>(null)
+  const [peerStatusMap, setPeerStatusMap] = React.useState<
+    Partial<Record<BranchCode, LinkedServerStatus[]>>
+  >({})
   const [, startTransition] = React.useTransition()
 
   const onlineBranchCount = branchSnapshots.filter((b) => b.online).length
+
+  const systemAlerts = React.useMemo(() => {
+    const alerts: string[] = []
+    const refTime = new Date(checkedAt).getTime()
+    for (const snap of branchSnapshots) {
+      const cfg = BRANCH_CONFIGS[snap.branch]
+      if (!snap.online) {
+        alerts.push(`Chi nhánh ${cfg.shortName} (${cfg.code}) hiện đang ngoại tuyến.`)
+        continue
+      }
+      const status = snap.subscription?.lastSyncStatus
+      if (status !== null && status !== undefined && status !== 2 && status !== 6) {
+        alerts.push(
+          `Đồng bộ dữ liệu Chi nhánh ${cfg.shortName} đang có cảnh báo (mã trạng thái ${status}).`
+        )
+      }
+      if (snap.subscription?.lastSyncDate) {
+        const diffMin = Math.round(
+          (refTime - new Date(snap.subscription.lastSyncDate).getTime()) / 60000
+        )
+        if (diffMin > 60) {
+          alerts.push(
+            `Chi nhánh ${cfg.shortName} lần đồng bộ gần nhất cách đây ${diffMin} phút (${formatDateTime(snap.subscription.lastSyncDate)}).`
+          )
+        }
+      }
+    }
+    return alerts
+  }, [branchSnapshots, checkedAt])
 
   function handleReconcileAll() {
     setBusyKey("ALL")
@@ -209,7 +173,7 @@ export function PhanTanDongBoView({
     })
   }
 
-  function handleTriggerMergeJob(branch?: BranchCode) {
+  function handleTriggerSync(branch?: BranchCode) {
     const key = branch ? `JOB_${branch}` : "JOB_ALL"
     setBusyKey(key)
     startTransition(async () => {
@@ -227,6 +191,38 @@ export function PhanTanDongBoView({
     })
   }
 
+  function handleTestPeerLinks(branch: BranchCode) {
+    const cfg = BRANCH_CONFIGS[branch]
+    setBusyKey(`LINK_${branch}`)
+    startTransition(async () => {
+      try {
+        const res = await testBranchLinkedServersAction(branch)
+        if (res.ok) {
+          setPeerStatusMap((prev) => ({ ...prev, [branch]: res.servers }))
+          const okCount = res.servers.filter((s) => s.reachable).length
+          notify({
+            title: `Kết nối liên chi nhánh từ ${cfg.shortName}: ${okCount}/${res.servers.length} khả dụng`,
+            description: res.servers
+              .map(
+                (s) =>
+                  `${s.remoteBranch || s.name}: ${s.reachable ? `Kết nối tốt (${s.latencyMs}ms)` : "Không kết nối được"}`
+              )
+              .join(" • "),
+            variant: okCount === res.servers.length ? "success" : "info",
+          })
+        } else {
+          notify({
+            title: `Không thể kiểm tra kết nối từ ${cfg.shortName}`,
+            description: res.error || "Chi nhánh đang ngoại tuyến",
+            variant: "error",
+          })
+        }
+      } finally {
+        setBusyKey(null)
+      }
+    })
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -234,60 +230,56 @@ export function PhanTanDongBoView({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">
-              Cấu hình Phân mảnh, Nhân bản & Đồng bộ 4 Site
+              Trạng thái Hệ thống & Đồng bộ Chi nhánh
             </h2>
             <Badge variant="default">
-              {onlineBranchCount}/3 Site con Online
+              {onlineBranchCount}/3 Chi nhánh đang hoạt động
             </Badge>
             <Badge variant={tongOnline ? "secondary" : "outline"}>
-              Tổng: {tongOnline ? "Online" : "Offline"}
+              Trụ sở: {tongOnline ? "Online" : "Offline"}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Điều phối và đối chiếu trực tiếp giữa{" "}
-            <code className="font-mono">QLCHDT_TONG</code> và 3 chi nhánh Q1,
-            Q7, TD ({formatDateTime(checkedAt)}).
+            Theo dõi kết nối và đối chiếu dữ liệu giữa Trụ sở chính với các chi
+            nhánh (cập nhật lúc {formatDateTime(checkedAt)}).
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={handleReconcileAll}
-            disabled={busyKey !== null}
-          >
+          <Button onClick={handleReconcileAll} disabled={busyKey !== null}>
             <RefreshCwIcon
               className={busyKey === "ALL" ? "size-4 animate-spin" : "size-4"}
             />
-            Đối chiếu 4 Site ngay
+            Đối chiếu toàn hệ thống
           </Button>
           {tongOnline && (
             <Button
               variant="outline"
-              onClick={() => handleTriggerMergeJob()}
+              onClick={() => handleTriggerSync()}
               disabled={busyKey !== null}
             >
               <PlayIcon className="size-4" />
-              Kích hoạt Merge Job
+              Kích hoạt đồng bộ
             </Button>
           )}
         </div>
       </div>
 
-      {/* Live Topology Banner */}
+      {/* Live Status Cards */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card size="sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ServerIcon className="size-4 text-primary" />
-                <CardTitle className="text-sm">Máy Chủ Tổng</CardTitle>
+                <CardTitle className="text-sm">Trụ sở chính</CardTitle>
               </div>
               <Badge variant={tongOnline ? "default" : "destructive"}>
                 {tongOnline ? "Online" : "Offline"}
               </Badge>
             </div>
-            <CardDescription className="truncate font-mono text-[11px]">
-              {tongServer} / {tongDatabase}
+            <CardDescription className="text-xs">
+              Trung tâm tổng hợp & quản trị danh mục
             </CardDescription>
           </CardHeader>
         </Card>
@@ -301,7 +293,7 @@ export function PhanTanDongBoView({
                   <div className="flex items-center gap-2">
                     <StoreIcon className={cn("size-4", cfg.accent.text)} />
                     <CardTitle className="text-sm">
-                      Site {cfg.code} ({cfg.shortName})
+                      Chi nhánh {cfg.shortName}
                     </CardTitle>
                   </div>
                   <Badge
@@ -311,8 +303,8 @@ export function PhanTanDongBoView({
                     {snap.online ? `${snap.latencyMs}ms` : "Offline"}
                   </Badge>
                 </div>
-                <CardDescription className="truncate font-mono text-[11px]">
-                  {snap.serverInstance} / {snap.database}
+                <CardDescription className="text-xs">
+                  {cfg.title}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -323,54 +315,58 @@ export function PhanTanDongBoView({
       {!tongOnline && (
         <Alert className="border-amber-500/40 bg-amber-500/5">
           <WifiOffIcon className="text-amber-600" />
-          <AlertTitle>
-            Máy chủ Tổng ({tongServer}) hiện không kết nối được — đang hiển thị dữ
-            liệu trực tiếp từ 3 Site con
-          </AlertTitle>
+          <AlertTitle>Máy chủ Trụ sở chính tạm thời không kết nối được</AlertTitle>
           <AlertDescription>
-            {tongError || "ETIMEOUT"}. Dữ liệu phân mảnh của Q1, Q7 và TD bên
-            dưới vẫn đang được truy vấn trực tiếp từ từng SQL Server chi nhánh.
+            Các chi nhánh đang hoạt động vẫn hiển thị dữ liệu trực tiếp và tiếp
+            tục bán hàng bình thường.
           </AlertDescription>
         </Alert>
       )}
 
-      <Tabs defaultValue="two-way-sync">
+      <Tabs defaultValue="sync">
         <TabsList className="flex-wrap">
-          <TabsTrigger value="two-way-sync">
+          <TabsTrigger value="sync">
             <ArrowLeftRightIcon className="size-3.5" />
-            1. Trạng thái & Đối chiếu 4 Site
+            Trạng thái & Đối chiếu dữ liệu
           </TabsTrigger>
-          <TabsTrigger value="fragmentation">
-            <SplitIcon className="size-3.5" />
-            2. Kết quả Phân mảnh theo Chi nhánh
-          </TabsTrigger>
-          <TabsTrigger value="replication">
-            <CopyCheckIcon className="size-3.5" />
-            3. Ma trận Nhân bản & Phân mảnh
-          </TabsTrigger>
-          <TabsTrigger value="publications">
-            <FolderGit2Icon className="size-3.5" />
-            4. Publication & Subscription ({publications.length})
+          <TabsTrigger value="branches">
+            <Building2Icon className="size-3.5" />
+            Dữ liệu theo từng chi nhánh
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1 (DEFAULT): LIVE 4-SITE SYNC & RECONCILIATION */}
-        <TabsContent value="two-way-sync" className="mt-4 space-y-4">
+        {/* TAB 1: LIVE SYNC & RECONCILIATION */}
+        <TabsContent value="sync" className="mt-4 space-y-4">
+          {systemAlerts.length > 0 && (
+            <Alert className="border-amber-500/40 bg-amber-500/5">
+              <AlertTriangleIcon className="text-amber-600" />
+              <AlertTitle>Cảnh báo hệ thống ({systemAlerts.length})</AlertTitle>
+              <AlertDescription>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                  {systemAlerts.map((msg) => (
+                    <li key={msg}>{msg}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+
           <div className="grid gap-4 md:grid-cols-3">
             {branchSnapshots.map((snap) => {
               const cfg = BRANCH_CONFIGS[snap.branch]
               const tongCounts = tongBranchCounts?.[snap.branch] ?? null
               const diffTables = tongCounts
-                ? SYNC_TABLE_META.filter(
+                ? SYNC_MODULES.filter(
                     (t) =>
                       Number(snap.counts[t.name] ?? 0) !==
                       Number(tongCounts[t.name] ?? 0)
                   )
                 : []
-              const totalLocalRows = SYNC_TABLE_META.reduce(
+              const totalLocalRows = SYNC_MODULES.reduce(
                 (s, t) => s + Number(snap.counts[t.name] ?? 0),
                 0
               )
+              const peerResults = peerStatusMap[snap.branch]
 
               return (
                 <Card
@@ -381,7 +377,7 @@ export function PhanTanDongBoView({
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
                       <Badge className={cn("font-mono", cfg.accent.solidBadge)}>
-                        QLCHDT_{cfg.code}
+                        {cfg.code}
                       </Badge>
                       {!snap.online ? (
                         <Badge variant="destructive">Offline</Badge>
@@ -392,7 +388,7 @@ export function PhanTanDongBoView({
                             className="gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-400"
                           >
                             <CheckCircle2Icon className="size-3" />
-                            Khớp Tổng
+                            Đã đồng bộ
                           </Badge>
                         ) : (
                           <Badge
@@ -400,7 +396,7 @@ export function PhanTanDongBoView({
                             className="gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
                           >
                             <AlertTriangleIcon className="size-3" />
-                            Lệch {diffTables.length} bảng
+                            Chờ đồng bộ ({diffTables.length})
                           </Badge>
                         )
                       ) : (
@@ -410,43 +406,45 @@ export function PhanTanDongBoView({
                       )}
                     </div>
                     <CardTitle className="mt-1">{cfg.title}</CardTitle>
-                    <CardDescription className="font-mono text-xs">
-                      {snap.serverInstance} • {snap.database}
-                    </CardDescription>
                   </CardHeader>
 
                   <CardContent className="space-y-3 text-xs">
                     <div className="space-y-1 rounded-lg border bg-background/80 p-2.5">
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Quyền SQL:</span>
-                        <span className="font-medium">
-                          {snap.canWrite
-                            ? "CRUD đầy đủ"
-                            : snap.online
-                              ? "Chỉ đọc"
-                              : "Ngoại tuyến"}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Tổng bản ghi cục bộ:
+                          Tổng bản ghi:
                         </span>
                         <span className="font-mono font-semibold">
-                          {totalLocalRows} dòng
+                          {totalLocalRows} bản ghi
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Lần đồng bộ Merge:
+                          Đồng bộ gần nhất:
                         </span>
                         <span className="font-mono">
                           {snap.subscription?.lastSyncDate
                             ? formatDateTime(snap.subscription.lastSyncDate)
                             : tongOnline
                               ? "Chưa ghi nhận"
-                              : "Tổng Offline"}
+                              : "—"}
                         </span>
                       </div>
+                      {peerResults && peerResults.length > 0 && (
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">
+                            Kết nối chéo:
+                          </span>
+                          <span className="font-mono">
+                            {peerResults
+                              .map(
+                                (p) =>
+                                  `${p.remoteBranch || p.name}:${p.reachable ? "OK" : "OFF"}`
+                              )
+                              .join(" • ")}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -463,7 +461,23 @@ export function PhanTanDongBoView({
                               : "size-3.5"
                           }
                         />
-                        Đối chiếu {cfg.code}
+                        Đối chiếu
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!snap.online || busyKey !== null}
+                        title={`Kiểm tra kết nối từ ${cfg.shortName} tới các chi nhánh khác`}
+                        onClick={() => handleTestPeerLinks(snap.branch)}
+                      >
+                        <Link2Icon
+                          className={
+                            busyKey === `LINK_${snap.branch}`
+                              ? "size-3.5 animate-spin"
+                              : "size-3.5"
+                          }
+                        />
+                        Kết nối
                       </Button>
                       <Button
                         size="sm"
@@ -476,7 +490,7 @@ export function PhanTanDongBoView({
                       <Button
                         size="sm"
                         variant="ghost"
-                        title={`Mở trang quản trị ${cfg.shortName}`}
+                        title={`Mở Chi nhánh ${cfg.shortName}`}
                         render={<Link href={cfg.basePath} />}
                         nativeButton={false}
                       >
@@ -489,29 +503,37 @@ export function PhanTanDongBoView({
             })}
           </div>
 
-          {/* 4-Site 11-Table Matrix */}
+          {/* 11-module Reconciliation Table */}
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle>
-                    Bảng Đối chiếu Trực tiếp 11 Bảng qua 3 Site Con
-                  </CardTitle>
+                  <CardTitle>Đối chiếu Dữ liệu giữa Trụ sở và Chi nhánh</CardTitle>
                   <CardDescription>
-                    So sánh số bản ghi thực tế đang có tại{" "}
-                    <code className="font-mono">Q1</code>,{" "}
-                    <code className="font-mono">Q7</code>,{" "}
-                    <code className="font-mono">TD</code>
-                    {tongOnline
-                      ? " với từng phân mảnh tương ứng trên QLCHDT_TONG."
-                      : " (chế độ đọc trực tiếp từ 3 site con khi Tổng offline)."}
+                    So sánh số lượng bản ghi hiện có tại Quận 1, Quận 7 và Thủ
+                    Đức với dữ liệu tổng hợp tại Trụ sở chính.
                   </CardDescription>
                 </div>
-                <CardAction>
-                  <Badge variant="secondary">
-                    {tongOnline ? "4 Nodes Live" : "3 Branch Nodes Live"}
-                  </Badge>
-                </CardAction>
+                {integrity && (
+                  <CardAction>
+                    <Badge
+                      className={
+                        integrity.tongMatchesSum &&
+                        integrity.cthdThieuCha === 0 &&
+                        integrity.ctpcThieuCha === 0
+                          ? "gap-1 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/15 dark:text-emerald-400"
+                          : "gap-1 bg-amber-500/15 text-amber-700"
+                      }
+                    >
+                      <ShieldCheckIcon className="size-3.5" />
+                      {integrity.tongMatchesSum &&
+                      integrity.cthdThieuCha === 0 &&
+                      integrity.ctpcThieuCha === 0
+                        ? "Dữ liệu toàn vẹn"
+                        : "Cần kiểm tra đồng bộ"}
+                    </Badge>
+                  </CardAction>
+                )}
               </div>
             </CardHeader>
             <CardContent>
@@ -519,17 +541,19 @@ export function PhanTanDongBoView({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Tên bảng</TableHead>
-                      <TableHead>Phân loại</TableHead>
+                      <TableHead>Hạng mục dữ liệu</TableHead>
+                      <TableHead>Phạm vi</TableHead>
                       {branchSnapshots.map((snap) => {
                         const cfg = BRANCH_CONFIGS[snap.branch]
                         return (
                           <TableHead
                             key={snap.branch}
-                            className={cn("text-right font-semibold", cfg.accent.text)}
+                            className={cn(
+                              "text-right font-semibold",
+                              cfg.accent.text
+                            )}
                           >
-                            Site {cfg.code}
-                            {tongOnline ? " (vs Tổng)" : ""}
+                            {cfg.shortName}
                           </TableHead>
                         )
                       })}
@@ -537,26 +561,31 @@ export function PhanTanDongBoView({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {SYNC_TABLE_META.map((tbl) => {
+                    {SYNC_MODULES.map((tbl) => {
                       const hasAnyDiff = branchSnapshots.some((snap) => {
                         const tongCnt = tongBranchCounts?.[snap.branch]?.[tbl.name]
                         if (tongCnt === undefined || !snap.online) return false
-                        return Number(snap.counts[tbl.name] ?? 0) !== Number(tongCnt)
+                        return (
+                          Number(snap.counts[tbl.name] ?? 0) !== Number(tongCnt)
+                        )
                       })
 
                       return (
                         <TableRow key={tbl.name}>
-                          <TableCell className="font-mono text-xs font-semibold">
-                            {tbl.name}
+                          <TableCell className="text-xs font-medium">
+                            {tbl.label}
                           </TableCell>
                           <TableCell>
-                            <Badge variant="outline">{tbl.mode}</Badge>
+                            <Badge variant="outline" className="text-[11px]">
+                              {tbl.scope}
+                            </Badge>
                           </TableCell>
                           {branchSnapshots.map((snap) => {
                             const localCnt = snap.online
                               ? Number(snap.counts[tbl.name] ?? 0)
                               : null
-                            const tongCnt = tongBranchCounts?.[snap.branch]?.[tbl.name]
+                            const tongCnt =
+                              tongBranchCounts?.[snap.branch]?.[tbl.name]
                             const diff =
                               localCnt !== null && tongCnt !== undefined
                                 ? localCnt - Number(tongCnt)
@@ -576,15 +605,9 @@ export function PhanTanDongBoView({
                                     <span className="font-semibold">
                                       {localCnt}
                                     </span>
-                                    {diff !== null && (
-                                      <span
-                                        className={
-                                          diff === 0
-                                            ? "text-[11px] text-emerald-600 dark:text-emerald-400"
-                                            : "text-[11px] font-semibold text-amber-600 dark:text-amber-400"
-                                        }
-                                      >
-                                        ({diff === 0 ? "khớp" : diff > 0 ? `+${diff}` : diff})
+                                    {diff !== null && diff !== 0 && (
+                                      <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                        ({diff > 0 ? `+${diff}` : diff})
                                       </span>
                                     )}
                                   </div>
@@ -594,17 +617,17 @@ export function PhanTanDongBoView({
                           })}
                           <TableCell className="text-right">
                             {!tongOnline ? (
-                              <Badge variant="outline">Chờ Tổng Online</Badge>
+                              <Badge variant="outline">Trụ sở Offline</Badge>
                             ) : hasAnyDiff ? (
                               <Badge
                                 variant="outline"
                                 className="border-amber-500/40 text-amber-600 dark:text-amber-400"
                               >
-                                Chênh lệch
+                                Chờ đồng bộ
                               </Badge>
                             ) : (
                               <Badge className="bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/15 dark:text-emerald-400">
-                                Khớp 100%
+                                Khớp
                               </Badge>
                             )}
                           </TableCell>
@@ -618,81 +641,45 @@ export function PhanTanDongBoView({
           </Card>
         </TabsContent>
 
-        {/* TAB 2: FRAGMENTATION VIEW BY BRANCH */}
-        <TabsContent value="fragmentation" className="mt-4 space-y-4">
+        {/* TAB 2: PER-BRANCH DATA VIEW */}
+        <TabsContent value="branches" className="mt-4 space-y-4">
           <Card>
             <CardHeader>
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
-                  <CardTitle>
-                    Dữ liệu Phân mảnh Thực tế trên 3 Site Chi nhánh (Q1 • Q7 • TD)
-                  </CardTitle>
+                  <CardTitle>Dữ liệu Hoạt động theo Chi nhánh</CardTitle>
                   <CardDescription>
-                    Chọn bảng để xem điều kiện lọc{" "}
-                    <code className="font-mono">Add Filter</code> /{" "}
-                    <code className="font-mono">Add Join Filter</code> và bản ghi
-                    tương ứng tại mỗi cửa hàng
+                    Xem nhanh số liệu chi tiết của từng nhóm nghiệp vụ tại 3
+                    cửa hàng.
                   </CardDescription>
                 </div>
                 <Select
-                  value={fragTable}
-                  onValueChange={(v) => setFragTable(v ?? "TonKho")}
+                  value={selectedTable}
+                  onValueChange={(v) => setSelectedTable(v ?? "TonKho")}
                 >
                   <SelectTrigger className="w-60">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="TonKho">
-                      TonKho (Phân mảnh ngang)
-                    </SelectItem>
-                    <SelectItem value="NhanVien">
-                      NhanVien (Phân mảnh ngang)
-                    </SelectItem>
-                    <SelectItem value="HoaDon">
-                      HoaDon (Phân mảnh ngang)
-                    </SelectItem>
+                    <SelectItem value="TonKho">Tồn kho</SelectItem>
+                    <SelectItem value="DienThoai">Thiết bị (IMEI)</SelectItem>
+                    <SelectItem value="NhanVien">Nhân sự</SelectItem>
+                    <SelectItem value="HoaDon">Hóa đơn bán hàng</SelectItem>
                     <SelectItem value="ChiTietHoaDon">
-                      ChiTietHoaDon (Dẫn xuất Join)
+                      Chi tiết hóa đơn
                     </SelectItem>
+                    <SelectItem value="PhieuChuyen">
+                      Phiếu điều chuyển
+                    </SelectItem>
+                    <SelectItem value="ChiTietPhieuChuyen">
+                      Chi tiết điều chuyển
+                    </SelectItem>
+                    <SelectItem value="PhieuBaoHanh">Phiếu bảo hành</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-xl border bg-muted/50 p-3.5 font-mono text-xs leading-relaxed">
-                {fragTable !== "ChiTietHoaDon" ? (
-                  <>
-                    <p className="text-muted-foreground">
-                      -- Điều kiện phân mảnh ngang nguyên thủy bảng {fragTable} theo
-                      MaCN:
-                    </p>
-                    {chiNhanhList.map((cn) => (
-                      <p key={cn.MaCN}>
-                        SELECT * FROM dbo.{fragTable} WHERE MaCN = &apos;{cn.MaCN}
-                        &apos;;{" "}
-                        <span className="text-muted-foreground">
-                          -- Phân mảnh cho {cn.TenCN}
-                        </span>
-                      </p>
-                    ))}
-                  </>
-                ) : (
-                  <>
-                    <p className="text-muted-foreground">
-                      -- Phân mảnh ngang dẫn xuất (Add Join to Extend Selected
-                      Filter từ HoaDon):
-                    </p>
-                    {chiNhanhList.map((cn) => (
-                      <p key={cn.MaCN}>
-                        SELECT ct.* FROM dbo.ChiTietHoaDon ct INNER JOIN dbo.HoaDon
-                        hd ON hd.MaHD = ct.MaHD WHERE hd.MaCN = &apos;{cn.MaCN}
-                        &apos;;
-                      </p>
-                    ))}
-                  </>
-                )}
-              </div>
-
+            <CardContent>
               <div className="grid gap-4 lg:grid-cols-3">
                 {chiNhanhList.map((cn) => {
                   const code = cn.MaCN as BranchCode
@@ -703,24 +690,24 @@ export function PhanTanDongBoView({
                     <Card
                       key={cn.MaCN}
                       size="sm"
-                      className={cfg ? cfg.accent.heroBorder : "border-primary/20"}
+                      className={
+                        cfg ? cfg.accent.heroBorder : "border-primary/20"
+                      }
                     >
                       <CardHeader className="border-b bg-muted/20">
                         <div className="flex items-center justify-between gap-2">
                           <CardTitle className="text-sm">{cn.TenCN}</CardTitle>
                           <Badge
-                            className={classNames(
-                              "font-mono",
+                            className={
                               cfg ? cfg.accent.solidBadge : ""
-                            )}
+                            }
                           >
-                            MaCN = &apos;{cn.MaCN}&apos;
+                            {cn.MaCN}
                           </Badge>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <CardDescription className="font-mono text-[11px]">
-                            Publication: QLCHDT_{cn.MaCN} •{" "}
-                            {snap?.online ? "Online" : "Offline"}
+                          <CardDescription className="text-xs">
+                            {snap?.online ? "Đang hoạt động" : "Ngoại tuyến"}
                           </CardDescription>
                           {cfg && (
                             <Button
@@ -729,18 +716,18 @@ export function PhanTanDongBoView({
                               render={<Link href={cfg.basePath} />}
                               nativeButton={false}
                             >
-                              Mở site
+                              Mở chi nhánh
                               <ArrowUpRightIcon className="size-3" />
                             </Button>
                           )}
                         </div>
                       </CardHeader>
                       <CardContent className="pt-2">
-                        {fragTable === "TonKho" && (
+                        {selectedTable === "TonKho" && (
                           <Table>
                             <TableHeader>
                               <TableRow>
-                                <TableHead>MaSP</TableHead>
+                                <TableHead>Mã SP</TableHead>
                                 <TableHead>Sản phẩm</TableHead>
                                 <TableHead className="text-right">SL</TableHead>
                               </TableRow>
@@ -765,11 +752,11 @@ export function PhanTanDongBoView({
                           </Table>
                         )}
 
-                        {fragTable === "NhanVien" && (
+                        {selectedTable === "NhanVien" && (
                           <Table>
                             <TableHeader>
                               <TableRow>
-                                <TableHead>MaNV</TableHead>
+                                <TableHead>Mã NV</TableHead>
                                 <TableHead>Họ tên</TableHead>
                                 <TableHead>Chức vụ</TableHead>
                               </TableRow>
@@ -794,13 +781,13 @@ export function PhanTanDongBoView({
                           </Table>
                         )}
 
-                        {fragTable === "HoaDon" && (
+                        {selectedTable === "HoaDon" && (
                           <Table>
                             <TableHeader>
                               <TableRow>
-                                <TableHead>MaHD</TableHead>
-                                <TableHead>MaKH</TableHead>
-                                <TableHead>MaNV</TableHead>
+                                <TableHead>Mã HĐ</TableHead>
+                                <TableHead>Khách hàng</TableHead>
+                                <TableHead>Nhân viên</TableHead>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -823,11 +810,11 @@ export function PhanTanDongBoView({
                           </Table>
                         )}
 
-                        {fragTable === "ChiTietHoaDon" && (
+                        {selectedTable === "ChiTietHoaDon" && (
                           <Table>
                             <TableHeader>
                               <TableRow>
-                                <TableHead>MaHD</TableHead>
+                                <TableHead>Mã HĐ</TableHead>
                                 <TableHead>IMEI</TableHead>
                                 <TableHead className="text-right">
                                   Đơn giá
@@ -853,6 +840,139 @@ export function PhanTanDongBoView({
                             </TableBody>
                           </Table>
                         )}
+
+                        {selectedTable === "DienThoai" && (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>IMEI</TableHead>
+                                <TableHead>Mã SP</TableHead>
+                                <TableHead className="text-right">
+                                  Trạng thái
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {dienThoaiAll
+                                .filter((r) => r.MaCN === cn.MaCN)
+                                .slice(0, 12)
+                                .map((r) => (
+                                  <TableRow key={r.IMEI}>
+                                    <TableCell className="font-mono text-[11px] font-semibold">
+                                      {r.IMEI}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs">
+                                      {r.MaSP}
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                      <Badge
+                                        variant={
+                                          r.TrangThai === "TRONG_KHO"
+                                            ? "secondary"
+                                            : "outline"
+                                        }
+                                        className="text-[10px]"
+                                      >
+                                        {r.TrangThai === "TRONG_KHO"
+                                          ? "Trong kho"
+                                          : "Đã bán"}
+                                      </Badge>
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                            </TableBody>
+                          </Table>
+                        )}
+
+                        {selectedTable === "PhieuChuyen" && (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Mã phiếu</TableHead>
+                                <TableHead>Tuyến</TableHead>
+                                <TableHead className="text-right">NV</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {phieuChuyenAll
+                                .filter((r) => r.MaCN_Di === cn.MaCN)
+                                .map((r) => (
+                                  <TableRow key={r.MaPC}>
+                                    <TableCell className="font-mono text-xs font-semibold">
+                                      {r.MaPC}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs">
+                                      {r.MaCN_Di} → {r.MaCN_Den}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs">
+                                      {r.MaNV}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                            </TableBody>
+                          </Table>
+                        )}
+
+                        {selectedTable === "ChiTietPhieuChuyen" && (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Mã phiếu</TableHead>
+                                <TableHead>IMEI</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {chiTietPCAll
+                                .filter((r) => r.MaCN_Di === cn.MaCN)
+                                .map((r) => (
+                                  <TableRow key={`${r.MaPC}-${r.IMEI}`}>
+                                    <TableCell className="font-mono text-xs font-semibold">
+                                      {r.MaPC}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs">
+                                      {r.IMEI}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                            </TableBody>
+                          </Table>
+                        )}
+
+                        {selectedTable === "PhieuBaoHanh" && (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Mã PBH</TableHead>
+                                <TableHead>IMEI</TableHead>
+                                <TableHead className="text-right">
+                                  Trạng thái
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {phieuBaoHanhAll
+                                .filter((r) => r.MaCN_TiepNhan === cn.MaCN)
+                                .map((r) => (
+                                  <TableRow key={r.MaPBH}>
+                                    <TableCell className="font-mono text-xs font-semibold">
+                                      {r.MaPBH}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-[11px]">
+                                      {r.IMEI}
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px]"
+                                      >
+                                        {r.TrangThai}
+                                      </Badge>
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                            </TableBody>
+                          </Table>
+                        )}
                       </CardContent>
                     </Card>
                   )
@@ -860,218 +980,6 @@ export function PhanTanDongBoView({
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
-
-        {/* TAB 3: REPLICATION MATRIX */}
-        <TabsContent value="replication" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                Ma trận Phân loại Nhân bản & Phân mảnh trên CSDL QLCHDT_TONG
-              </CardTitle>
-              <CardDescription>
-                Quy định bảng nào được nhân bản đầy đủ xuống cả 3 chi nhánh và
-                bảng nào phân mảnh theo điều kiện
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Bảng vật lý</TableHead>
-                    <TableHead>Máy chủ tổng</TableHead>
-                    <TableHead>3 Site chi nhánh</TableHead>
-                    <TableHead>Phương pháp phân phối</TableHead>
-                    <TableHead>Ghi chú nghiệp vụ</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {REPLICATION_MATRIX.map((row) => (
-                    <TableRow key={row.table}>
-                      <TableCell className="font-mono font-semibold">
-                        {row.table}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{row.master}</Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {row.sites}
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            row.method.includes("Nhân bản")
-                              ? "default"
-                              : row.method.includes("dẫn xuất")
-                                ? "secondary"
-                                : "outline"
-                          }
-                        >
-                          {row.method}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {row.note}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* TAB 4: PUBLICATION & SUBSCRIPTION */}
-        <TabsContent value="publications" className="mt-4 space-y-4">
-          {publications.length === 0 ? (
-            <Alert>
-              <AlertTriangleIcon />
-              <AlertTitle>
-                {tongOnline
-                  ? "Chưa đọc được metadata sysmergepublications"
-                  : "Máy chủ Tổng (QLCHDT_TONG) đang ngoại tuyến"}
-              </AlertTitle>
-              <AlertDescription>
-                Metadata của các Merge Publication (`QLCHDT_Q1`, `QLCHDT_Q7`,
-                `QLCHDT_TD`) được đọc trực tiếp từ <code className="font-mono">QLCHDT_TONG</code>. Hãy bật lại kết nối Máy chủ Tổng rồi bấm &quot;Đối chiếu 4 Site ngay&quot;.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-3">
-              {publications.map((pub) => {
-                const expectedCode = pub.pubName.replace(
-                  "QLCHDT_",
-                  ""
-                ) as BranchCode
-                const cfg = BRANCH_CONFIGS[expectedCode]
-                return (
-                  <Card
-                    key={pub.pubId}
-                    size="sm"
-                    className={cfg ? cfg.accent.heroBorder : ""}
-                  >
-                    <CardHeader className="border-b bg-muted/25">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <ServerIcon
-                            className={cn(
-                              "size-4",
-                              cfg ? cfg.accent.text : "text-primary"
-                            )}
-                          />
-                          <CardTitle className="font-mono">
-                            {pub.pubName}
-                          </CardTitle>
-                        </div>
-                        <Badge className={cfg ? cfg.accent.solidBadge : ""}>
-                          Merge Pub
-                        </Badge>
-                      </div>
-                      <CardDescription className="truncate font-mono text-[11px]">
-                        Publisher: {pub.publisher} ({pub.publisherDb})
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3 pt-3 text-xs">
-                      <div>
-                        <p className="mb-1.5 font-semibold text-muted-foreground uppercase">
-                          Subscribers đã đăng ký
-                        </p>
-                        {pub.subscriptions.length === 0 ? (
-                          <p className="text-muted-foreground">
-                            Chưa có Subscriber ngoài máy chủ tổng.
-                          </p>
-                        ) : (
-                          pub.subscriptions.map((s) => (
-                            <div
-                              key={s.subscriberServer}
-                              className="rounded-lg border bg-muted/30 p-2"
-                            >
-                              <div className="flex items-center justify-between font-mono font-medium">
-                                <span>{s.subscriberServer}</span>
-                                <Badge variant="secondary">
-                                  {s.subscriberDb}
-                                </Badge>
-                              </div>
-                              <p className="mt-1 text-[11px] text-muted-foreground">
-                                Đồng bộ gần nhất:{" "}
-                                <strong className="text-foreground">
-                                  {formatDateTime(s.lastSyncDate)}
-                                </strong>
-                              </p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      <div>
-                        <p className="mb-1.5 font-semibold text-muted-foreground uppercase">
-                          Articles & Row Filters ({pub.articles.length})
-                        </p>
-                        <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
-                          {pub.articles.map((art) => {
-                            const hasFilterMismatch =
-                              art.filterClause &&
-                              art.articleName === "NhanVien" &&
-                              art.filterClause.includes("[MaNV]") &&
-                              expectedCode.length === 2
-                            return (
-                              <div
-                                key={art.articleName}
-                                className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1"
-                              >
-                                <span className="font-mono font-medium">
-                                  {art.articleName}
-                                </span>
-                                {art.filterClause ? (
-                                  <span
-                                    className={
-                                      hasFilterMismatch
-                                        ? "inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400"
-                                        : "font-mono text-[11px] text-primary"
-                                    }
-                                    title={
-                                      hasFilterMismatch
-                                        ? "Lưu ý: Filter đang lọc theo [MaNV] thay vì [MaCN] trên SQL Server!"
-                                        : undefined
-                                    }
-                                  >
-                                    {hasFilterMismatch && (
-                                      <AlertTriangleIcon className="size-3" />
-                                    )}
-                                    {art.filterClause}
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] text-muted-foreground">
-                                    Nhân bản toàn bộ
-                                  </span>
-                                )}
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-
-                      {pub.joinFilters.length > 0 && (
-                        <div>
-                          <p className="mb-1 font-semibold text-muted-foreground uppercase">
-                            Join Filters (Dẫn xuất)
-                          </p>
-                          {pub.joinFilters.map((jf) => (
-                            <div
-                              key={jf.filterName}
-                              className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-[11px]"
-                            >
-                              {jf.joinFilterClause}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                )
-              })}
-            </div>
-          )}
         </TabsContent>
       </Tabs>
     </div>

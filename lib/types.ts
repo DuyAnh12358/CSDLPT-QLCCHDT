@@ -178,3 +178,124 @@ export interface MergePublicationInfo {
     lastSyncSummary: string | null
   }[]
 }
+
+export type DistributedQuerySource =
+  | "SP_LINKED_SERVER"
+  | "DIRECT_MULTI_SITE"
+  | "TONG_FALLBACK"
+
+export interface TonKhoToanChuoiRow {
+  Nguon: string
+  MaCN: string | null
+  MaSP: string | null
+  TenSP: string | null
+  SoLuong: number | null
+  GhiChu: string | null
+}
+
+export interface TonKhoToanChuoiTotal {
+  MaSP: string
+  TenSP: string
+  TongToanChuoi: number
+}
+
+export interface TonKhoToanChuoiResult {
+  ok: boolean
+  source: DistributedQuerySource
+  note?: string
+  rows: TonKhoToanChuoiRow[]
+  totals: TonKhoToanChuoiTotal[]
+}
+
+export interface LichSuMuaHangCustomer {
+  MaKH: string
+  HoTen: string
+  SoDienThoai: string
+  CuaHangTao: string
+  NgayTao: string | null
+}
+
+export interface LichSuMuaHangItem {
+  Nguon: string
+  MaKH: string | null
+  HoTen: string | null
+  CuaHangBan: string | null
+  MaHD: string | null
+  NgayLap: string | null
+  IMEI: string | null
+  TenSP: string | null
+  DonGia: number | null
+  GhiChu: string | null
+}
+
+export interface LichSuMuaHangSummary {
+  MaKH: string
+  HoTen: string
+  SoMayDaMua: number
+  SoCuaHangDaMua: number
+  TongTien: number
+}
+
+export interface LichSuMuaHangResult {
+  ok: boolean
+  source: DistributedQuerySource
+  note?: string
+  customer: LichSuMuaHangCustomer | null
+  items: LichSuMuaHangItem[]
+  summary: LichSuMuaHangSummary | null
+}
+
+export interface DoanhThuToanChuoiRow {
+  Nguon: string
+  MaCN: string | null
+  SoHoaDon: number | null
+  SoMayBan: number | null
+  DoanhThu: number | null
+  GhiChu: string | null
+}
+
+export interface DoanhThuToanChuoiResult {
+  ok: boolean
+  source: DistributedQuerySource
+  note?: string
+  tuNgay: string
+  denNgay: string
+  rows: DoanhThuToanChuoiRow[]
+  tongHoaDon: number
+  tongMayBan: number
+  tongDoanhThu: number
+  tongCompare?: {
+    online: boolean
+    rows: { MaCN: string; SoHoaDon: number; SoMayBan: number; DoanhThu: number }[]
+    tongHoaDon: number
+    tongMayBan: number
+    tongDoanhThu: number
+    matched: boolean
+    error?: string
+  }
+}
+
+export interface LinkedServerStatus {
+  name: string
+  dataSource: string
+  rpcOut: boolean
+  dataAccess: boolean
+  reachable?: boolean
+  remoteBranch?: string | null
+  latencyMs?: number
+  error?: string
+}
+
+export interface FragmentationIntegrityStats {
+  cthdThieuCha: number
+  ctpcThieuCha: number
+  tongMatchesSum: boolean
+  details: {
+    table: string
+    tongTotal: number
+    sumBranches: number
+    matched: boolean
+  }[]
+}
+
+export type AppRoleId = "admin" | "manager" | "sales" | "tech"

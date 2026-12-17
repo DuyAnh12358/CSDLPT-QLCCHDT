@@ -6,8 +6,6 @@ import {
   BarcodeIcon,
   ArrowRightLeftIcon,
   SearchIcon,
-  SplitIcon,
-  EyeIcon,
 } from "lucide-react"
 import type {
   ChiNhanh,
@@ -91,14 +89,6 @@ export function TonKhoIMEIManager({
         <h2 className="text-lg font-semibold">
           Tồn kho, Thiết bị IMEI & Điều chuyển
         </h2>
-        <Badge variant="outline" className="gap-1">
-          <SplitIcon className="size-3" />
-          Phân mảnh ngang theo MaCN
-        </Badge>
-        <Badge variant="secondary" className="gap-1">
-          <EyeIcon className="size-3" />
-          Chỉ xem trên Máy chủ tổng
-        </Badge>
       </div>
 
       {/* Global filter bar */}
@@ -113,7 +103,7 @@ export function TonKhoIMEIManager({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Phân mảnh Site:</span>
+          <span className="text-xs text-muted-foreground">Chi nhánh:</span>
           <Select
             value={branchFilter}
             onValueChange={(v) => setBranchFilter(v ?? "ALL")}
@@ -122,10 +112,10 @@ export function TonKhoIMEIManager({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">Toàn hệ thống (Q1 + Q7 + TD)</SelectItem>
+              <SelectItem value="ALL">Tất cả chi nhánh</SelectItem>
               {chiNhanhList.map((c) => (
                 <SelectItem key={c.MaCN} value={c.MaCN}>
-                  Site {c.MaCN} — {c.TenCN}
+                  {c.MaCN} — {c.TenCN}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -145,7 +135,7 @@ export function TonKhoIMEIManager({
           </TabsTrigger>
           <TabsTrigger value="chuyenkho">
             <ArrowRightLeftIcon className="size-3.5" />
-            Điều chuyển liên trạm ({phieuChuyenList.length})
+            Phiếu điều chuyển ({phieuChuyenList.length})
           </TabsTrigger>
         </TabsList>
 
@@ -153,11 +143,9 @@ export function TonKhoIMEIManager({
         <TabsContent value="tonkho" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle>Bảng TonKho trên Máy chủ tổng</CardTitle>
-              <CardDescription className="font-mono text-xs">
-                {branchFilter === "ALL"
-                  ? "SELECT * FROM dbo.TonKho ORDER BY MaCN, MaSP;"
-                  : `SELECT * FROM dbo.TonKho WHERE MaCN = '${branchFilter}';`}
+              <CardTitle>Tồn kho theo từng Chi nhánh</CardTitle>
+              <CardDescription className="text-xs">
+                Số lượng máy tồn hiện có của từng sản phẩm tại các chi nhánh.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -221,9 +209,7 @@ export function TonKhoIMEIManager({
           <Card>
             <CardHeader>
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-                <CardTitle>
-                  Tra cứu Thiết bị IMEI Toàn hệ thống (DienThoai)
-                </CardTitle>
+                <CardTitle>Tra cứu Thiết bị IMEI Toàn hệ thống</CardTitle>
                 <Select
                   value={statusFilter}
                   onValueChange={(v) => setStatusFilter(v ?? "ALL")}
@@ -233,8 +219,8 @@ export function TonKhoIMEIManager({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">Mọi trạng thái</SelectItem>
-                    <SelectItem value="TRONG_KHO">TRONG_KHO</SelectItem>
-                    <SelectItem value="DA_BAN">DA_BAN</SelectItem>
+                    <SelectItem value="TRONG_KHO">Trong kho</SelectItem>
+                    <SelectItem value="DA_BAN">Đã bán</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -243,9 +229,9 @@ export function TonKhoIMEIManager({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Số IMEI (PK)</TableHead>
+                    <TableHead>Số IMEI</TableHead>
                     <TableHead>Sản phẩm</TableHead>
-                    <TableHead>Site hiện tại</TableHead>
+                    <TableHead>Chi nhánh</TableHead>
                     <TableHead>Trạng thái</TableHead>
                     <TableHead>Ngày nhập</TableHead>
                     <TableHead>Hóa đơn / Bảo hành</TableHead>
@@ -308,9 +294,7 @@ export function TonKhoIMEIManager({
         <TabsContent value="chuyenkho" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle>
-                Phiếu chuyển hàng giữa Chi nhánh (PhieuChuyen)
-              </CardTitle>
+              <CardTitle>Lịch sử Phiếu điều chuyển giữa các Chi nhánh</CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
